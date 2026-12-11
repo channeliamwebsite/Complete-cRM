@@ -1,0 +1,175 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useEffect, useState } from 'react';
+import { LoginScreen } from './components/auth/LoginScreen';
+import { AppShell } from './components/layout/AppShell';
+import { AnalyticsPage } from './components/modules/AnalyticsPage';
+import { AttendeesPage } from './components/modules/AttendeesPage';
+import { BadgesPage } from './components/modules/BadgesPage';
+import { CampaignsPage } from './components/modules/CampaignsPage';
+import { CommunicationsPage } from './components/modules/CommunicationsPage';
+import { ContactsPage } from './components/modules/ContactsPage';
+import { EventsPage } from './components/modules/EventsPage';
+import { IntegrationsPage } from './components/modules/IntegrationsPage';
+import { LeadsPage } from './components/modules/LeadsPage';
+import { OverviewPage } from './components/modules/OverviewPage';
+import { PaymentsPage } from './components/modules/PaymentsPage';
+import { QrScannerPage } from './components/modules/QrScannerPage';
+import { RegistrationsPage } from './components/modules/RegistrationsPage';
+import { SettingsPage } from './components/modules/SettingsPage';
+import { TeamPage } from './components/modules/TeamPage';
+import { ToastProvider } from './components/ui/CrmUi';
+import { authService } from './services/authService';
+import { NavModuleId, UserAccount } from './types/crm';
+
+function CRMWorkspace() {
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() =>
+    authService.getCurrentUser()
+  );
+  const [activeModule, setActiveModule] = useState<NavModuleId>(() =>
+    authService.getDefaultModuleForUser(authService.getCurrentUser())
+  );
+  const [selectedEventId, setSelectedEventId] = useState<string>('ALL');
+  const [pendingCreateTarget, setPendingCreateTarget] = useState<
+    'add_lead' | 'add_contact' | 'create_event' | 'add_registration' | null
+  >(null);
+
+  // Enforce RBAC module guard whenever user role changes
+  useEffect(() => {
+    if (currentUser && !authService.canAccessModule(activeModule, currentUser)) {
+      setActiveModule(authService.getDefaultModuleForUser(currentUser));
+    }
+  }, [currentUser, activeModule]);
+
+  if (!currentUser) {
+    return (
+      <LoginScreen
+        onAuthenticated={(user) => {
+          setCurrentUser(user);
+          setActiveModule(authService.getDefaultModuleForUser(user));
+        }}
+      />
+    );
+  }
+
+  const handleQuickAction = (
+    action: 'add_lead' | 'add_contact' | 'create_event' | 'add_registration'
+  ) => {
+    setPendingCreateTarget(action);
+    if (action === 'add_lead') setActiveModule('leads');
+    if (action === 'add_contact') setActiveModule('contacts');
+    if (action === 'create_event') setActiveModule('events');
+    if (action === 'add_registration') setActiveModule('registrations');
+  };
+
+  const renderModule = () => {
+    if (!authService.canAccessModule(activeModule, currentUser)) {
+      return (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-sm text-red-800">
+          Access restricted for your current role.
+        </div>
+      );
+    }
+
+    switch (activeModule) {
+      case 'overview':
+        return (
+          <OverviewPage
+            selectedEventId={selectedEventId}
+            onNavigate={setActiveModule}
+            onOpenQuickAction={handleQuickAction}
+          />
+        );
+      case 'events':
+        return (
+          <EventsPage
+            selectedEventId={selectedEventId}
+            onSelectEventId={setSelectedEventId}
+            externalCreateTrigger={pendingCreateTarget === 'create_event'}
+            onClearExternalTrigger={() => setPendingCreateTarget(null)}
+          />
+        );
+      case 'registrations':
+        return (
+          <RegistrationsPage
+            selectedEventId={selectedEventId}
+            externalCreateTrigger={pendingCreateTarget === 'add_registration'}
+            onClearExternalTrigger={() => setPendingCreateTarget(null)}
+          />
+        );
+      case 'leads':
+        return (
+          <LeadsPage
+            selectedEventId={selectedEventId}
+            externalCreateTrigger={pendingCreateTarget === 'add_lead'}
+            onClearExternalTrigger={() => setPendingCreateTarget(null)}
+          />
+        );
+      case 'contacts':
+        return (
+          <ContactsPage
+            externalCreateTrigger={pendingCreateTarget === 'add_contact'}
+            onClearExternalTrigger={() => setPendingCreateTarget(null)}
+          />
+        );
+      case 'attendees':
+        return <AttendeesPage selectedEventId={selectedEventId} />;
+      case 'scanner':
+        return <QrScannerPage selectedEventId={selectedEventId} />;
+      case 'badges':
+        return <BadgesPage selectedEventId={selectedEventId} />;
+      case 'campaigns':
+        return <CampaignsPage selectedEventId={selectedEventId} />;
+      case 'communications':
+        return <CommunicationsPage selectedEventId={selectedEventId} />;
+      case 'payments':
+        return <PaymentsPage selectedEventId={selectedEventId} />;
+      case 'analytics':
+        return <AnalyticsPage selectedEventId={selectedEventId} />;
+      case 'integrations':
+        return <IntegrationsPage />;
+      case 'team':
+        return <TeamPage />;
+      case 'settings':
+        return <SettingsPage />;
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <AppShell
+      activeModule={activeModule}
+      onSelectModule={(mod) => {
+        setPendingCreateTarget(null);
+        setActiveModule(mod);
+      }}
+      selectedEventId={selectedEventId}
+      onSelectEventId={setSelectedEventId}
+      currentUser={currentUser}
+      onSwitchUser={(u) => {
+        setCurrentUser(u);
+        if (!authService.canAccessModule(activeModule, u)) {
+          setActiveModule(authService.getDefaultModuleForUser(u));
+        }
+      }}
+      onLogout={() => {
+        authService.logout();
+        setCurrentUser(null);
+      }}
+    >
+      {renderModule()}
+    </AppShell>
+  );
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <CRMWorkspace />
+    </ToastProvider>
+  );
+}

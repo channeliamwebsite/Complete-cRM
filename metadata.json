@@ -1,0 +1,6 @@
+{
+  "name": "ShePower 360",
+  "description": "Event Management, Registration, Lead CRM, QR Check-in, and Badge Studio for ShePower Summit and Channeliam Business Events.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
