@@ -1,3 +1,4 @@
+import { isServerMode } from '../lib/backend';
 import {
   ContactCategory,
   ContactRecord,
@@ -221,21 +222,23 @@ export const leadService = {
     const lead = this.getById(leadId);
     if (!lead) throw new Error('Lead not found.');
 
-    const contact = this.convertToContact(leadId);
+    // Supabase mode: the registration RPC finds or creates the contact by email, so do not
+    // create one here as well (it would duplicate the contact).
+    const contact = isServerMode() ? null : this.convertToContact(leadId);
     const [cityPart, ...stateParts] = (lead.location || '').split(',').map((s) => s.trim());
 
     const { backendGateway } = await import('./backendGateway');
     const reg = await backendGateway.createRegistration({
       eventId: params.eventId,
-      contactId: contact.id,
+      contactId: contact?.id,
       fullName: lead.fullName,
       email: lead.email,
       phone: lead.phone,
       whatsapp: lead.whatsapp || lead.phone,
       company: lead.company,
       designation: lead.designation,
-      city: cityPart || 'Kochi',
-      state: stateParts.join(', ') || 'Kerala',
+      city: cityPart || '',
+      state: stateParts.join(', ') || '',
       category: params.category,
       ticketType: params.ticketType,
       ticketPrice: params.ticketPrice,
@@ -246,7 +249,7 @@ export const leadService = {
 
     this.update(leadId, {
       status: 'Converted',
-      convertedContactId: contact.id,
+      convertedContactId: contact?.id ?? reg.contactId,
       convertedRegistrationId: reg.id,
     });
 

@@ -5,10 +5,24 @@ import {
   RegistrationCategory,
 } from '../types/crm';
 import { logActivity } from './activityService';
+import { isServerMode } from '../lib/backend';
 import { authService } from './authService';
 import { leadService } from './leadService';
 import { crmStore, nowIso } from './persistenceAdapter';
 import { registrationService } from './registrationService';
+
+/**
+ * In Supabase mode provider credentials are Edge Function secrets and integration status is
+ * written only by the staff-api check. Browser-side edits would be silently dropped (and would put
+ * credentials in the database), so they are refused with an explanation instead.
+ */
+function assertPreviewOnly(action: string): void {
+  if (isServerMode()) {
+    throw new Error(
+      `${action} is not done from the browser in production. Set provider credentials as Supabase Edge Function secrets (see DEPLOYMENT.md), then use "Check backend status".`
+    );
+  }
+}
 
 export const integrationService = {
   list(): IntegrationConfigRecord[] {
@@ -16,6 +30,7 @@ export const integrationService = {
   },
 
   updateFields(id: IntegrationProviderId, fields: Record<string, string>): IntegrationConfigRecord {
+    assertPreviewOnly('Saving credentials');
     const actor = authService.assertPermission('manage_integrations');
     let updated: IntegrationConfigRecord | undefined;
 
@@ -53,6 +68,7 @@ export const integrationService = {
   },
 
   verifyConnection(id: IntegrationProviderId): { success: boolean; record: IntegrationConfigRecord; message: string } {
+    assertPreviewOnly('Verifying a connection');
     const actor = authService.assertPermission('manage_integrations');
     const current = this.list().find((i) => i.id === id);
     if (!current) throw new Error('Integration not found.');
@@ -133,6 +149,7 @@ export const integrationService = {
   },
 
   disconnect(id: IntegrationProviderId): IntegrationConfigRecord {
+    assertPreviewOnly('Disconnecting an integration');
     const actor = authService.assertPermission('manage_integrations');
     let updated: IntegrationConfigRecord | undefined;
 
@@ -180,6 +197,9 @@ export const integrationService = {
     category: RegistrationCategory;
     source?: LeadSource;
   }): { createdType: string; id: string; duplicateSkipped: boolean; message: string } {
+    if (isServerMode()) {
+      throw new Error('The WordPress simulator is preview-only. In production the website posts signed requests to the website-registration Edge Function.');
+    }
     authService.assertPermission('manage_integrations');
     if (payload.submissionType === 'lead') {
       const dup = leadService.findDuplicate(payload.email, payload.phone);
