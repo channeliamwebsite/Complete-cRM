@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Razorpay TEST-MODE checkout for one CRM order. Open locally in a browser.
+     Paste orderId / amount / keyId from test-website-registration.mjs output (keyId must start with rzp_test_). -->
+<html><head><meta charset="utf-8"><title>Razorpay test checkout</title>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<style>body{font:14px system-ui;max-width:520px;margin:40px auto}input{width:100%;margin:4px 0 12px;padding:6px}pre{background:#f4f4f5;padding:10px;white-space:pre-wrap}</style>
+</head><body>
+<h3>Razorpay test checkout → CRM verify</h3>
+<label>Verify URL<input id="verify" placeholder="https://&lt;ref&gt;.supabase.co/functions/v1/razorpay-verify"></label>
+<label>Key ID (rzp_test_…)<input id="key"></label>
+<label>Order ID<input id="order"></label>
+<label>Amount (paise)<input id="amount"></label>
+<button id="pay">Pay with Razorpay (test mode)</button>
+<pre id="out"></pre>
+<script>
+const $ = (id) => document.getElementById(id);
+$('pay').onclick = () => {
+  if (!$('key').value.startsWith('rzp_test_')) { $('out').textContent = 'Refusing: use a rzp_test_ key only.'; return; }
+  new Razorpay({
+    key: $('key').value, order_id: $('order').value, amount: Number($('amount').value), currency: 'INR',
+    name: 'Channeliam Events (TEST)',
+    handler: async (r) => {
+      $('out').textContent = 'Checkout returned; verifying on the server…';
+      const res = await fetch($('verify').value, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) });
+      $('out').textContent = 'HTTP ' + res.status + '\n' + JSON.stringify(await res.json(), null, 2);
+    },
+  }).open();
+};
+</script></body></html>

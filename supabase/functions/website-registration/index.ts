@@ -16,16 +16,21 @@ Deno.serve(async (req) => {
   if (!secret) return json({ error: 'Endpoint not configured' }, 503, cors);
 
   const sb = adminClient();
-  const { data: allowed } = await sb.rpc('hit_rate_limit', { p_key: `web:${clientIp(req)}`, p_limit: 30, p_window_seconds: 60 });
-  if (allowed === false) return json({ error: 'Too many requests' }, 429, cors);
+  const ip = clientIp(req);
+  // Every legitimate request comes from the website server's single IP, so only failed signatures
+  // get the strict per-IP limit; valid signed requests have a high ceiling (caps abuse of a leaked secret).
+  const limited = async (key: string, limit: number) =>
+    (await sb.rpc('hit_rate_limit', { p_key: key, p_limit: limit, p_window_seconds: 60 })).data === false;
 
   const raw = await req.text();
   const ts = req.headers.get('X-Channeliam-Timestamp') || '';
   const sig = (req.headers.get('X-Channeliam-Signature') || '').toLowerCase();
-  if (!ts || !sig || Math.abs(Date.now() / 1000 - Number(ts)) > MAX_SKEW_SECONDS) {
-    return json({ error: 'Missing or expired signature' }, 401, cors);
+  const fresh = Boolean(ts && sig) && Math.abs(Date.now() / 1000 - Number(ts)) <= MAX_SKEW_SECONDS;
+  if (!fresh || !safeEqual(await hmacHex(secret, `${ts}.${raw}`), sig)) {
+    if (await limited(`webfail:${ip}`, 30)) return json({ error: 'Too many requests' }, 429, cors);
+    return json({ error: fresh ? 'Invalid signature' : 'Missing or expired signature' }, 401, cors);
   }
-  if (!safeEqual(await hmacHex(secret, `${ts}.${raw}`), sig)) return json({ error: 'Invalid signature' }, 401, cors);
+  if (await limited(`web:${ip}`, 600)) return json({ error: 'Too many requests' }, 429, cors);
 
   let body: Record<string, unknown>;
   try {
