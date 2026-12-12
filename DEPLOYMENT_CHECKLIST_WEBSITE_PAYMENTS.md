@@ -33,6 +33,37 @@ The dashboard's browser editor is **not** a substitute. These functions import `
    where n.nspname = 'public' and p.proname in ('website_registration','confirm_razorpay_payment','mark_razorpay_payment_failed','razorpay_refund_processed');
    ```
 
+## 1b. Remove default table privileges (migration `20261213000002_default_privileges.sql`)
+Migration 6 is already verified in production; only this one is new. It changes **defaults for future tables only**: existing tables, RLS, functions and data are untouched.
+
+1. **Before**, save the current state (read-only):
+   ```sql
+   select defaclrole::regrole as owner, defaclobjtype, defaclacl
+   from pg_default_acl where defaclnamespace = 'public'::regnamespace order by 1, 2;
+   select count(*) as existing_api_grants from information_schema.table_privileges
+   where table_schema = 'public' and grantee in ('anon','authenticated');
+   ```
+2. SQL Editor → paste all of `supabase/migrations/20261213000002_default_privileges.sql` → **Run**. Safe to re-run.
+3. If the output shows `WARNING: Not permitted to change supabase_admin default privileges as postgres; skipped`, the `postgres` part was applied but the `supabase_admin` part was not (the SQL Editor's role is not a member of `supabase_admin`). That remainder only affects tables that `supabase_admin` creates in `public`; CRM migrations create tables as `postgres`. Fixing it needs Supabase support or a role that is a member of `supabase_admin`.
+4. **After**, run the same two queries.
+   - Expected for tables (`defaclobjtype = 'r'`): the `postgres` row no longer contains `anon=` or `authenticated=`. The `supabase_admin` row is unchanged if step 3 warned, and clean otherwise.
+   - Rows for sequences (`S`) and functions (`f`) are unchanged by design.
+   - `existing_api_grants` must equal the "before" count.
+5. Optional proof, inside a transaction that is rolled back (nothing is kept):
+   ```sql
+   begin;
+   create table public.zz_defacl_probe (id int);
+   select grantee, privilege_type from information_schema.table_privileges
+   where table_name = 'zz_defacl_probe' and grantee in ('anon','authenticated');  -- expect 0 rows
+   rollback;
+   ```
+6. From now on, every new table needs explicit grants in its migration, as migration 5 does (for example `grant select on public.new_table to authenticated;` plus RLS).
+7. Only after step 4 passes, record it so a later `db push` skips it:
+   ```sql
+   insert into supabase_migrations.schema_migrations (version, name)
+   values ('20261213000002', 'default_privileges') on conflict (version) do nothing;
+   ```
+
 ## 2. Secrets (Dashboard → Edge Functions → **Secrets**, or `supabase secrets set --env-file supabase/functions/.env`)
 | Secret | Value | Needed for |
 |---|---|---|
