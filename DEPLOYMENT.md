@@ -122,11 +122,18 @@ $data = json_decode(wp_remote_retrieve_body($res), true);
 
 `payment` stays `null` until the Razorpay phase is implemented. Free tiers (price 0) are confirmed immediately and the ticket is issued.
 
-## 6. Razorpay
+## 6. Razorpay (server-side; test keys first)
 
-Not enabled yet. Website checkout, payment verification and the Razorpay webhook will be added as Edge Functions in the payments phase.
-Until then, staff can record offline payments (cash, bank transfer, UPI) through `record_manual_payment`.
-A Razorpay payment can never be marked Paid manually.
+Migration `20261213000001_website_payments.sql` and the Edge Functions `razorpay-verify` and `razorpay-webhook` implement the flow:
+1. `website-registration` returns `payment` with `orderId`, `amount` (paise), `currency`, `keyId` and `prefill` for paid tiers, once `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are set. Without the keys, `payment` is `null` with a `paymentNote`.
+2. The website opens Razorpay Checkout with those values. On success, it POSTs `razorpay_order_id`, `razorpay_payment_id` and `razorpay_signature` to `.../functions/v1/razorpay-verify`.
+3. `razorpay-verify` checks the signature, **fetches the payment from Razorpay** (it must be captured and belong to the order), and confirms it with the amount reported by Razorpay. The registration becomes Paid and Confirmed, the ticket is issued, and email and WhatsApp messages are queued.
+4. Razorpay Dashboard → Webhooks: `.../functions/v1/razorpay-webhook` with events `payment.captured`, `payment.failed` and `refund.processed`. Store its secret as `RAZORPAY_WEBHOOK_SECRET`.
+
+Both callbacks are idempotent: each `razorpay_payment_id` is recorded once.
+Manual "Paid" entries are refused for Razorpay methods.
+
+WordPress side: `integrations/wordpress/channeliam-crm-bridge.php` (Code Snippets). It forwards the Delegate form with an HMAC signature and a `submissionId`. Opening Razorpay Checkout on the site is a separate front-end step and has not been added yet.
 
 ## 7. QR tickets
 

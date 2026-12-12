@@ -25,3 +25,9 @@ verify_jwt = false
 
 [functions.resend-webhook]
 verify_jwt = false
+
+[functions.razorpay-verify]
+verify_jwt = false               # public; verifies Razorpay signature + fetches payment server-side
+
+[functions.razorpay-webhook]
+verify_jwt = false               # X-Razorpay-Signature

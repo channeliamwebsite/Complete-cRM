@@ -194,6 +194,7 @@ export interface RegistrationRecord {
   registrationNumber: string; // e.g., SP27-0001
   eventId: string;
   contactId?: string;
+  sourceSubmissionId?: string;
   fullName: string;
   email: string;
   phone: string;
@@ -295,7 +296,7 @@ export interface BadgePrintLog {
   failureReason?: string;
 }
 
-export type PaymentMethod = 'Razorpay UPI' | 'Razorpay Card' | 'Razorpay Netbanking' | 'Bank Transfer' | 'Cash' | 'Complimentary';
+export type PaymentMethod = 'Razorpay UPI' | 'Razorpay Card' | 'Razorpay Netbanking' | 'Razorpay Other' | 'Bank Transfer' | 'Cash' | 'Complimentary';
 
 export interface PaymentRecord {
   id: string;

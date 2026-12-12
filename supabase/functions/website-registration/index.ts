@@ -1,7 +1,9 @@
 // Public website → CRM registration endpoint (verify_jwt = false; HMAC-signed by the website server).
 // Headers: X-Channeliam-Timestamp (unix seconds), X-Channeliam-Signature = hex(HMAC_SHA256(secret, `${ts}.${rawBody}`)).
 // Price comes from the event's ticket tier on the server; duplicates return the existing registration.
+// Optional body.submissionId (8-100 chars) makes retries idempotent. Paid tiers get a Razorpay order (if configured).
 import { adminClient, clientIp, corsHeaders, env, hmacHex, json, safeEqual } from '../_shared/util.ts';
+import { ensureRazorpayOrder } from '../_shared/razorpay.ts';
 
 const MAX_SKEW_SECONDS = 300;
 
@@ -40,18 +42,33 @@ Deno.serve(async (req) => {
     if (status === 500) console.error(error);
     return json({ error: status === 500 ? 'Internal error' : error.message }, status, cors);
   }
-  const reg = (data as { registration: Record<string, unknown>; duplicate: boolean }).registration;
+  const result = data as { registration: Record<string, unknown>; duplicate: boolean };
+  const reg = result.registration;
+
+  // Paid and still pending: return a Razorpay order for the website's checkout (never trusts a client price).
+  let payment: unknown = null;
+  let paymentNote: string | undefined;
+  if (reg.payment_status === 'Pending' && Number(reg.ticket_price) > 0) {
+    try {
+      payment = await ensureRazorpayOrder(sb, reg);
+      if (!payment) paymentNote = 'Online payment is not configured yet; the CRM team will contact you.';
+    } catch (err) {
+      console.error('razorpay order failed', err);
+      paymentNote = 'Payment could not be started; the CRM team will contact you.';
+    }
+  }
+
   return json(
     {
       registrationId: reg.id,
       registrationNumber: reg.registration_number,
-      duplicate: (data as { duplicate: boolean }).duplicate,
+      duplicate: result.duplicate,
       registrationStatus: reg.registration_status,
       paymentStatus: reg.payment_status,
-      // Razorpay order creation is enabled in the payments phase.
-      payment: null,
+      payment,
+      ...(paymentNote ? { paymentNote } : {}),
     },
-    (data as { duplicate: boolean }).duplicate ? 200 : 201,
+    result.duplicate ? 200 : 201,
     cors
   );
 });
