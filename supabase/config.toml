@@ -1,0 +1,27 @@
+# Supabase CLI project config (project: channelialmCRM). Link with: supabase link --project-ref <ref>
+project_id = "channelialmCRM"
+
+[api]
+schemas = ["public"]
+max_rows = 1000
+
+[auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000"]
+enable_signup = false            # staff are invited by a Super Admin (staff-api)
+
+[functions.staff-api]
+verify_jwt = true
+
+# Public / provider-called endpoints authenticate with their own signatures.
+[functions.website-registration]
+verify_jwt = false
+
+[functions.send-message]
+verify_jwt = false               # called by pg_net with x-internal-secret
+
+[functions.whatsapp-webhook]
+verify_jwt = false
+
+[functions.resend-webhook]
+verify_jwt = false

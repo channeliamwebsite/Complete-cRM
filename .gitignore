@@ -1,0 +1,45 @@
+# Dependencies and build output
+node_modules/
+build/
+dist/
+coverage/
+.vite/
+.cache/
+*.tsbuildinfo
+
+# Environment files and secrets (frontend .env.local, Edge Function secrets, any credentials)
+.env*
+!.env.example
+*.local
+.secret*
+*.pem
+*.key
+*.p12
+service-account*.json
+credentials*.json
+
+# Supabase CLI local state (linked project ref, pooler URL, branches)
+supabase/.temp/
+supabase/.branches/
+
+# Logs and temporary files
+*.log
+logs/
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Backups and archives (e.g. the Firebase backup zip lives outside the project)
+*.zip
+*.bak
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
+
+# Claude Code personal settings
+.claude/settings.local.json

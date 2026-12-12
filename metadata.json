@@ -1,0 +1,5 @@
+{
+  "name": "Channeliam Event CRM",
+  "description": "Multi-workspace event CRM for ShePower, Channeliam, I Am Entrepreneur and JKG: registrations, Razorpay payments, secure QR tickets, WhatsApp/email delivery, QR check-in, category badges and attendance.",
+  "requestFramePermissions": ["camera"]
+}

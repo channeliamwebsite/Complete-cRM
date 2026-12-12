@@ -1,0 +1,9 @@
+{
+  "name": "channeliam-print-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local badge print agent for Channeliam Event CRM check-in stations (no dependencies).",
+  "main": "agent.js",
+  "scripts": { "start": "node agent.js" },
+  "engines": { "node": ">=18" }
+}
