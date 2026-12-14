@@ -127,8 +127,8 @@ export function EventsPage({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^[A-Z0-9]{2,10}$/.test(formState.code)) {
-      notify('error', 'Invalid Event Code', 'Use 2–10 letters or digits, e.g. SP27.');
+    if (!/^[A-Z0-9][A-Z0-9-]{0,14}[A-Z0-9]$/.test(formState.code)) {
+      notify('error', 'Invalid Event Code', 'Use 2–16 capital letters, digits or hyphens, e.g. SP27-KOCHI.');
       return;
     }
     if (formState.endDate < formState.startDate) {

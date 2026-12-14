@@ -17,6 +17,9 @@ verify_jwt = true
 [functions.website-registration]
 verify_jwt = false
 
+[functions.shepower-registration]
+verify_jwt = false               # HMAC-signed by the shepower.in WordPress server
+
 [functions.send-message]
 verify_jwt = false               # called by pg_net with x-internal-secret
 

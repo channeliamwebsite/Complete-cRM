@@ -73,3 +73,39 @@ export async function webhookSignatureValid(rawBody: string, signature: string):
   const secret = env('RAZORPAY_WEBHOOK_SECRET');
   return Boolean(secret) && safeEqual(await hmacHex(secret, rawBody), signature.toLowerCase());
 }
+
+/** Creates (once) one Razorpay order for a whole student group booking. Amount = server-side total; never the client. */
+export async function ensureGroupRazorpayOrder(sb: SupabaseClient, g: Record<string, unknown>): Promise<CheckoutOrder | null> {
+  if (!razorpayConfigured()) return null;
+  const due = Math.round((Number(g.total_amount) - Number(g.amount_paid || 0)) * 100);
+  if (due <= 0) return null;
+  let orderId = g.razorpay_order_id as string | null;
+  if (!orderId) {
+    const order = await api<{ id: string }>('/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        amount: due,
+        currency: 'INR',
+        receipt: String(g.booking_number).slice(0, 40),
+        notes: { group_booking_id: String(g.id), booking_number: String(g.booking_number), students: String(g.student_count) },
+      }),
+    });
+    const { data } = await sb.from('group_bookings').update({ razorpay_order_id: order.id, status: 'Payment Pending' })
+      .eq('id', g.id as string).is('razorpay_order_id', null).select('razorpay_order_id').maybeSingle();
+    if (data?.razorpay_order_id) {
+      orderId = data.razorpay_order_id;
+    } else {
+      const { data: cur } = await sb.from('group_bookings').select('razorpay_order_id').eq('id', g.id as string).single();
+      orderId = cur?.razorpay_order_id ?? order.id;
+    }
+  }
+  return {
+    orderId: orderId!,
+    amount: due,
+    currency: 'INR',
+    keyId: env('RAZORPAY_KEY_ID'),
+    name: 'Channeliam Events',
+    description: `${g.ticket_type ?? 'Student Pass'} × ${g.student_count} · ${g.booking_number}`,
+    prefill: { name: String(g.coordinator_name ?? ''), email: String(g.email ?? ''), contact: String(g.phone ?? '') },
+  };
+}

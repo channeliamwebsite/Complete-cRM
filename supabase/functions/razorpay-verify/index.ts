@@ -31,14 +31,25 @@ Deno.serve(async (req) => {
     return json({ status: pay.status, confirmed: false, message: 'Payment received; confirmation will follow shortly.' }, 202, cors);
   }
 
-  const { data, error } = await sb.rpc('confirm_razorpay_payment', {
+  const { data, error } = await sb.rpc('confirm_razorpay_order', {
     p: { orderId, paymentId, amountPaise: pay.amount, method: pay.method, source: 'checkout-verify' },
   });
   if (error) {
     console.error('confirm failed', error);
     return json({ error: error.code === '22023' || error.code === 'P0002' ? error.message : 'Internal error' }, error.code === '22023' ? 409 : error.code === 'P0002' ? 404 : 500, cors);
   }
-  const reg = (data as { registration: Record<string, unknown> }).registration;
+  const result = data as { kind?: string; registration?: Record<string, unknown>; groupBooking?: Record<string, unknown> };
+  if (result.kind === 'group' && result.groupBooking) {
+    const g = result.groupBooking;
+    return json({
+      confirmed: true,
+      bookingNumber: g.booking_number,
+      bookingStatus: g.status,
+      paymentStatus: g.payment_status,
+      students: g.student_count,
+    }, 200, cors);
+  }
+  const reg = result.registration!;
   return json({
     confirmed: true,
     registrationNumber: reg.registration_number,

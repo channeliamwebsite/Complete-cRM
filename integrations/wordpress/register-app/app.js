@@ -161,8 +161,8 @@ function submit(){
  if(document.querySelector('#spr-form [name=website]').value)return; // bot
  btn.disabled=true;btn.textContent='Submitting…';alert.innerHTML='';
  if(!CFG.live){setTimeout(function(){done({preview:true,registrationNumber:'PREVIEW'})},600);return}
- var body=new FormData();body.append('payload',JSON.stringify(payload()));if(st.data.mediaIdFile)body.append('mediaId',st.data.mediaIdFile);
- fetch(CFG.endpoint,{method:'POST',body:body,headers:{'X-WP-Nonce':CFG.nonce},credentials:'same-origin'})
+ var body=new FormData();body.append('payload',JSON.stringify(payload()));body.append('website',document.querySelector('#spr-form [name=website]').value);if(st.data.mediaIdFile)body.append('mediaId',st.data.mediaIdFile);
+ fetch(CFG.endpoint,{method:'POST',body:body,credentials:'omit'})
   .then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error(j.message||j.error||'Registration failed. Please try again.');return j})})
   .then(done)
   .catch(function(e){btn.disabled=false;btn.textContent=submitLabel();alert.innerHTML='<div class="spr-alert">'+esc(e.message)+' Your details are kept; you can try again.</div>';alert.focus&&alert.focus()});
