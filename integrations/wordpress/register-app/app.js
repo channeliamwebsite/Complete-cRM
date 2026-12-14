@@ -25,6 +25,7 @@ var SITES={
     optional:['organization'],steps:[['Your details',['fullName','email','phone','organization']]]}}}
 };
 var SITE=SITES[MODE],CATS=SITE.cats;
+if(CFG.events)Object.keys(CATS).forEach(function(k){if(CFG.events[k])CATS[k].event=CFG.events[k]});
 var F={
  fullName:{label:'Full name',type:'text',req:1,ac:'name',max:120},
  email:{label:'Email',type:'email',req:1,ac:'email',max:200},
@@ -175,11 +176,66 @@ function done(res){
   speaker:['Application received','Our programme team will review your application and contact you by email. There is nothing to pay.'],
   media:['Accreditation request received','We will review your request and email you. Your media pass is issued once approved.']}[st.cat]
   ||['Registration received','Thank you for registering for the '+CATS[st.cat].title+' roadshow. We will email you the date, venue and next steps once they are announced.'];
+ var pay=res.payment&&res.payment.orderId?res.payment:null,paid=res.paymentStatus==='Paid'||res.paymentStatus==='Complimentary';
+ if(!pay&&!res.preview&&res.paymentStatus==='Pending'&&!res.paymentNote&&res.approvalStatus!=='Pending Approval'&&(st.cat==='delegate'||st.cat==='student'))
+  res.paymentNote='Online payment could not be started. Our team will contact you to complete the payment.';
+ if(paid&&res.duplicate)msg=['You are already registered','We found an existing registration for these details. Your QR ticket has been sent to your email.'];
+ else if(res.duplicate)msg=[msg[0],'We found your earlier submission, so nothing new was created. '+msg[1]];
  view.innerHTML='<div class="spr-panel spr-done" role="status"><div class="spr-mark" aria-hidden="true">✓</div><h2 tabindex="-1">'+msg[0]+'</h2>'+
-  '<p>Your reference</p><span class="spr-ref">'+esc(res.registrationNumber||'')+'</span><p>'+msg[1]+'</p>'+
+  '<p>Your reference</p><span class="spr-ref">'+esc(res.registrationNumber||'')+'</span><p id="spr-donemsg">'+(pay?'Complete the payment to confirm your registration. Your QR ticket is emailed only after the payment is verified.':msg[1])+'</p>'+
+  (pay?'<div id="spr-alert" role="alert"></div><p class="spr-hint">Amount: <strong>'+money(pay.amount,pay.currency)+'</strong>. Payments are processed securely by Razorpay.</p>':'')+
+  (res.paymentNote?'<p class="spr-note">'+esc(res.paymentNote)+'</p>':'')+
+  (res.documentNote?'<p class="spr-note">'+esc(res.documentNote)+'</p>':'')+
   (res.preview?'<p class="spr-note">Preview mode: nothing was sent. Registrations open once the CRM connection is switched on.</p>':'')+
-  '<div class="spr-actions"><button type="button" class="spr-btn ghost" id="spr-again">Register someone else</button><a class="spr-btn" href="/">Back to She Power</a></div></div>';
+  '<div class="spr-actions"><button type="button" class="spr-btn ghost" id="spr-again">Register someone else</button>'+
+  (pay?'<button type="button" class="spr-btn" id="spr-pay">Pay '+money(pay.amount,pay.currency)+'</button>':'<a class="spr-btn" href="/">Back to She Power</a>')+'</div></div>';
  document.getElementById('spr-again').onclick=home;focusTop();
+ if(pay){var b=document.getElementById('spr-pay');b.onclick=function(){checkout(pay,res)};checkout(pay,res)}
+}
+
+function money(paise,cur){var v=(Number(paise)||0)/100;return (cur&&cur!=='INR'?cur+' ':'₹')+(v%1?v.toFixed(2):String(v))}
+function payMsg(html,isErr){var a=document.getElementById('spr-alert');if(a)a.innerHTML=html?'<div class="spr-alert"'+(isErr?'':' style="border-left-color:var(--ok);color:var(--o);background:var(--i)"')+'>'+html+'</div>':''}
+var rzpLoading=null;
+function loadRzp(){
+ if(window.Razorpay)return Promise.resolve();
+ if(rzpLoading)return rzpLoading;
+ rzpLoading=new Promise(function(ok,fail){var s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';s.async=true;
+  s.onload=function(){ok()};s.onerror=function(){rzpLoading=null;fail(new Error('load'))};document.head.appendChild(s)});
+ return rzpLoading;
+}
+function checkout(pay,res){
+ var b=document.getElementById('spr-pay');if(b){b.disabled=true;b.textContent='Opening payment…'}
+ payMsg('');
+ var failed='';
+ loadRzp().then(function(){
+  var rzp=new window.Razorpay({key:pay.keyId,order_id:pay.orderId,amount:pay.amount,currency:pay.currency||'INR',name:pay.name||'ShePower 2027',
+   description:pay.description||'',prefill:pay.prefill||{},theme:{color:'#173B68'},
+   handler:function(r){verifyPay(r,res)},
+   modal:{ondismiss:function(){resetPay(pay);payMsg((failed?esc(failed)+' ':'')+'Payment not completed. Your registration is saved; you can pay now or later with the same reference.',true)}}});
+  rzp.on('payment.failed',function(r){failed=(r&&r.error&&r.error.description)||'The payment failed.'});
+  rzp.open();resetPay(pay);
+ }).catch(function(){resetPay(pay);payMsg('The payment window could not be loaded. Check your connection and press Pay again.',true)});
+}
+function resetPay(pay){var b=document.getElementById('spr-pay');if(b){b.disabled=false;b.textContent='Pay '+money(pay.amount,pay.currency)}}
+function verifyPay(r,res){
+ var b=document.getElementById('spr-pay');if(b){b.disabled=true;b.textContent='Confirming payment…'}
+ payMsg('Confirming your payment. Please keep this page open.');
+ fetch(CFG.verify,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',
+  body:JSON.stringify({razorpay_order_id:r.razorpay_order_id,razorpay_payment_id:r.razorpay_payment_id,razorpay_signature:r.razorpay_signature})})
+  .then(function(x){return x.json().catch(function(){return{}}).then(function(j){return{status:x.status,j:j}})})
+  .then(function(o){
+   if(o.status===200&&o.j.confirmed){paidDone(res,o.j,'Your payment is confirmed. Your QR ticket'+(st.cat==='student'?'s are':' is')+' being emailed to you.');return}
+   if(o.status===202){paidDone(res,o.j,'Payment received. Confirmation and your QR ticket will follow by email shortly.');return}
+   throw new Error(o.j.message||'We could not confirm the payment yet.');
+  })
+  .catch(function(e){if(b){b.remove()}var t=e&&e.message&&e.message.indexOf('deducted')>-1?e.message:'We could not confirm the payment yet. If money was deducted, it is confirmed automatically or refunded by Razorpay.';
+   payMsg(esc(t)+' Your reference is '+esc(res.registrationNumber||'')+'.',true)});
+}
+function paidDone(res,j,text){
+ var m=document.getElementById('spr-donemsg');if(m)m.textContent=text;
+ var h=view.querySelector('.spr-done h2');if(h)h.textContent=j.confirmed?'Payment confirmed':'Payment received';
+ var b=document.getElementById('spr-pay');if(b)b.outerHTML='<a class="spr-btn" href="/">Back to She Power</a>';
+ payMsg('');
 }
 
 function route(){var h=location.hash.slice(1);if(CATS[h]){if(!st||st.cat!==h)start(h)}else if(!h)home()}
