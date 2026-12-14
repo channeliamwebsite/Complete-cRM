@@ -560,7 +560,7 @@ export function ContactsPage({
             required
             value={csvInput}
             onChange={(e) => setCsvInput(e.target.value)}
-            placeholder={`Full Name,Email,Phone,Company,Category,Tags\nSaritha Menon,saritha@venture.in,+919847099887,VentureScale,Speakers,Keynote;SaaS`}
+            placeholder={`Full Name,Email,Phone,Company,Category,Tags\n<full name>,<email>,<phone>,<company>,<category>,<tag1;tag2>`}
             className="w-full rounded-md border border-slate-300 p-3 text-xs font-mono"
           />
           <div className="flex justify-end gap-2">

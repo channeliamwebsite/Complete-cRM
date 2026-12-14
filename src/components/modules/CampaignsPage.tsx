@@ -18,7 +18,7 @@ export function CampaignsPage({ selectedEventId }: { selectedEventId: string }) 
     channel: 'Email' as CampaignChannel,
     eventId: selectedEventId !== 'ALL' ? selectedEventId : events[0]?.id || '',
     segment: 'Registered Attendees' as AudienceSegment,
-    subject: 'Important Update — ShePower Summit 2027',
+    subject: 'Important event update',
     messageBody:
       'Hello {{name}}, we look forward to welcoming you at {{event}}. Your registration reference is {{ticket_id}}.',
     scheduleMode: 'send_now' as 'send_now' | 'schedule' | 'draft',
@@ -346,7 +346,7 @@ export function CampaignsPage({ selectedEventId }: { selectedEventId: string }) 
       <ModalDialog
         open={previewOpen}
         title="Campaign Message Preview"
-        subtitle={`Sample recipient: ${resolvedRecipients[0]?.name || 'Lakshmi Pillai'}`}
+        subtitle={`${resolvedRecipients[0] ? `First recipient: ${resolvedRecipients[0].name}` : 'No recipients match this audience yet'}`}
         onClose={() => setPreviewOpen(false)}
         maxWidth="max-w-md"
       >
@@ -358,12 +358,12 @@ export function CampaignsPage({ selectedEventId }: { selectedEventId: string }) 
           )}
           <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-slate-800 whitespace-pre-wrap">
             {formState.messageBody
-              .replace(/\{\{name\}\}/g, resolvedRecipients[0]?.name || 'Lakshmi Pillai')
+              .replace(/\{\{name\}\}/g, resolvedRecipients[0]?.name || '{{name}}')
               .replace(
                 /\{\{event\}\}/g,
-                events.find((e) => e.id === formState.eventId)?.name || 'ShePower Summit 2027'
+                events.find((e) => e.id === formState.eventId)?.name || '{{event}}'
               )
-              .replace(/\{\{ticket_id\}\}/g, resolvedRecipients[0]?.registrationNumber || 'SP27-0001')}
+              .replace(/\{\{ticket_id\}\}/g, resolvedRecipients[0]?.registrationNumber || '{{ticket_id}}')}
           </div>
         </div>
       </ModalDialog>

@@ -958,7 +958,7 @@ export function LeadsPage({
             required
             value={csvInput}
             onChange={(e) => setCsvInput(e.target.value)}
-            placeholder={`Full Name,Email,Phone,Company,Location,Lead Source\nRitu Sharma,ritu@brand.in,+919811122334,BrandCo,Delhi,Meta Ads`}
+            placeholder={`Full Name,Email,Phone,Company,Location,Lead Source\n<full name>,<email>,<phone>,<company>,<location>,<lead source>`}
             className="w-full rounded-md border border-slate-300 p-3 text-xs font-mono"
           />
           <div className="flex justify-end gap-2">

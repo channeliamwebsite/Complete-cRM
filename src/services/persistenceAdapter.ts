@@ -1,4 +1,5 @@
 import { buildDefaultBadgeTemplates } from '../config/categories';
+import { buildDefaultIntegrations, buildNeutralSettings } from '../config/integrationDefaults';
 import { BACKEND_MODE } from '../lib/backend';
 import { CRMDatabaseState } from '../types/crm';
 import { SupabaseMirrorStore } from './supabaseStore';
@@ -129,10 +130,9 @@ function migrateLocalState(s: CRMDatabaseState): CRMDatabaseState {
 
 /** Empty production state: configuration defaults only, no demo records. */
 export function createEmptyState(): CRMDatabaseState {
-  const seed = createInitialSeedState();
   const now = new Date().toISOString();
   return {
-    workspaces: createDefaultWorkspaces(now),
+    workspaces: [], // loaded from public.workspaces; never invented in the browser
     users: [],
     events: [],
     leads: [],
@@ -146,21 +146,24 @@ export function createEmptyState(): CRMDatabaseState {
     campaigns: [],
     messages: [],
     activities: [],
-    integrations: seed.integrations.map((i) => ({
+    integrations: buildDefaultIntegrations(now).map((i) => ({
       ...i,
       status: 'not_connected',
       fields: {},
       lastVerifiedAt: undefined,
       verificationMessage: 'Status is reported by the backend. Run "Check backend status".',
     })),
-    settings: { ...seed.settings, updatedAt: now },
+    settings: buildNeutralSettings(now), // replaced by public.org_settings once loaded
   };
 }
 
 export const serverStore: SupabaseMirrorStore | null =
   BACKEND_MODE === 'supabase' ? new SupabaseMirrorStore(createEmptyState) : null;
 
-export const crmStore: CRMPersistenceAdapter = serverStore ?? new LocalReactiveStore();
+// Written so a production build drops the preview store and its demo records entirely.
+// import.meta.env.DEV is the literal false in a production build, so the preview store and its demo records are dropped.
+export const crmStore: CRMPersistenceAdapter =
+  import.meta.env.DEV && BACKEND_MODE === 'local' ? new LocalReactiveStore() : serverStore!;
 
 /** Cryptographically random id (Web Crypto). Server-issued ids are used for trusted records. */
 export function createId(prefix: string): string {

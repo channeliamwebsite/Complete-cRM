@@ -26,9 +26,9 @@ import {
   X,
 } from 'lucide-react';
 import { authService, ROLE_LABELS } from '../../services/authService';
-import { useCrmStore } from '../../hooks/useCrmStore';
+import { useCrmLoadStatus, useCrmStore } from '../../hooks/useCrmStore';
+import { serverStore } from '../../services/persistenceAdapter';
 import { workspaceScope } from '../../services/workspaceScope';
-import { BACKEND_MISCONFIGURED } from '../../lib/backend';
 import { NavModuleId, UserAccount } from '../../types/crm';
 
 export interface NavItemConfig {
@@ -81,6 +81,8 @@ export function AppShell({
   const [activeWs, setActiveWs] = useState(workspaceScope.get());
   useEffect(() => workspaceScope.subscribe(() => setActiveWs(workspaceScope.get())), []);
   const preview = authService.isPreviewMode();
+  const loadStatus = useCrmLoadStatus();
+  const failedTables = Object.entries(loadStatus.errors);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -358,9 +360,32 @@ export function AppShell({
 
         {preview && (
           <div className="no-print border-b border-amber-200 bg-amber-50 px-4 lg:px-6 py-1.5 text-[11px] text-amber-900">
-            {BACKEND_MISCONFIGURED
-              ? 'VITE_BACKEND_MODE=supabase is set but Supabase config is incomplete — running in local preview. See DEPLOYMENT.md.'
-              : 'Local preview mode: demo data in this browser only. Payments, notifications and multi-device check-in need the Supabase backend.'}
+            Local preview mode (development only): demo data in this browser. Production builds always use Supabase.
+          </div>
+        )}
+        {!preview && loadStatus.loading && (
+          <div role="status" className="no-print border-b border-slate-200 bg-slate-50 px-4 lg:px-6 py-1.5 text-[11px] text-slate-600 inline-flex items-center gap-2">
+            <span className="h-3 w-3 rounded-full border-2 border-slate-300 border-t-slate-600 animate-spin" aria-hidden="true" />
+            Loading CRM records from Supabase…
+          </div>
+        )}
+        {!preview && failedTables.length > 0 && (
+          <div role="alert" className="no-print border-b border-red-200 bg-red-50 px-4 lg:px-6 py-2 text-[11px] text-red-800 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              Some records could not be loaded, so these screens may be incomplete:{' '}
+              {failedTables.map(([t, m]) => `${t} (${m})`).join('; ')}
+            </span>
+            <button type="button" onClick={() => serverStore?.retry()} className="rounded border border-red-300 bg-white px-2 py-0.5 font-medium hover:bg-red-100">
+              Retry
+            </button>
+          </div>
+        )}
+        {!preview && loadStatus.writeError && (
+          <div role="alert" className="no-print border-b border-red-200 bg-red-50 px-4 lg:px-6 py-2 text-[11px] text-red-800 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>{loadStatus.writeError}. The screen shows what is stored in the database.</span>
+            <button type="button" onClick={() => serverStore?.dismissWriteError()} className="rounded border border-red-300 bg-white px-2 py-0.5 font-medium hover:bg-red-100">
+              Dismiss
+            </button>
           </div>
         )}
         <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">{children}</main>

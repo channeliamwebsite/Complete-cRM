@@ -335,7 +335,7 @@ export function BadgesPage({ selectedEventId }: { selectedEventId: string }) {
               <div className="font-display text-xs font-bold tracking-wide">SHEPOWER 360</div>
               {activeTemplate.showEventLogo && (
                 <div className="text-[11px] text-white/80 truncate">
-                  {previewEvent?.name || 'ShePower Summit 2027'}
+                  {previewEvent?.name || 'Event name'}
                 </div>
               )}
             </div>
@@ -343,16 +343,16 @@ export function BadgesPage({ selectedEventId }: { selectedEventId: string }) {
             <div className="p-5 flex-1 flex flex-col items-center text-center justify-between space-y-4">
               <div className="space-y-1">
                 <div className="font-display text-lg font-bold text-slate-900 leading-tight">
-                  {previewReg?.fullName || 'Lakshmi Pillai'}
+                  {previewReg?.fullName || 'Attendee name'}
                 </div>
                 {activeTemplate.showDesignation && (
                   <div className="text-xs text-slate-600">
-                    {previewReg?.designation || 'Founder & CEO'}
+                    {previewReg?.designation || 'Designation'}
                   </div>
                 )}
                 {activeTemplate.showCompany && (
                   <div className="text-xs font-semibold text-slate-800">
-                    {previewReg?.company || 'Kerala Botanicals Pvt Ltd'}
+                    {previewReg?.company || 'Organisation'}
                   </div>
                 )}
               </div>

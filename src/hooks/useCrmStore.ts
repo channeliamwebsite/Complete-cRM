@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { authService } from '../services/authService';
-import { crmStore } from '../services/persistenceAdapter';
+import { crmStore, serverStore } from '../services/persistenceAdapter';
+import { LoadStatus } from '../services/supabaseStore';
 import { scopeStateToWorkspace, workspaceScope } from '../services/workspaceScope';
 import { CRMDatabaseState } from '../types/crm';
 
@@ -27,4 +28,17 @@ export function useRawCrmStore(): CRMDatabaseState {
   }, []);
 
   return state;
+}
+
+const IDLE: LoadStatus = { loading: false, errors: {}, writeError: '' };
+
+/** Supabase load / save status for loading indicators and error messages. Idle in local preview. */
+export function useCrmLoadStatus(): LoadStatus {
+  const [status, setStatus] = useState<LoadStatus>(() => serverStore?.getLoadStatus() ?? IDLE);
+  useEffect(() => {
+    if (!serverStore) return;
+    setStatus(serverStore.getLoadStatus());
+    return serverStore.subscribe(() => setStatus(serverStore!.getLoadStatus()));
+  }, []);
+  return status;
 }

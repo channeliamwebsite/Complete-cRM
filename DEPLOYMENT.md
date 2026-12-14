@@ -7,7 +7,7 @@ The frontend is a static Vite build. Firebase has been fully removed; a backup o
 
 | Where | What |
 |-------|------|
-| Frontend `.env.local` | `VITE_BACKEND_MODE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (public values only) |
+| Frontend `.env.local` (local builds) **and the hosting provider's environment variables (Vercel)** | `VITE_BACKEND_MODE=supabase`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (public values only) |
 | Database | `supabase db push` (4 migrations in `supabase/migrations`) and 2 Vault secrets |
 | Edge Function secrets | See `supabase/functions/.env.example`; set with `supabase secrets set` |
 | Auth | Site URL and redirect URLs; custom SMTP for invite and reset emails; public sign-up off |
@@ -63,6 +63,21 @@ supabase functions deploy resend-webhook
 npm ci
 npm run build          # deploy dist/ to any static HTTPS host
 ```
+
+### Vercel
+
+The `VITE_` values are compiled into the bundle at **build time**, so they must exist in Vercel before the build runs.
+`.env.local` is not committed and is not available to Vercel.
+
+1. Vercel → Project → Settings → Environment Variables. Add, for **Production** (and Preview if used):
+   - `VITE_BACKEND_MODE` = `supabase`
+   - `VITE_SUPABASE_URL` = `https://<project-ref>.supabase.co`
+   - `VITE_SUPABASE_PUBLISHABLE_KEY` = the publishable (anon) key from Supabase → Project Settings → API.
+   Never add the service-role key or any provider secret here.
+2. Redeploy (Deployments → ⋯ → Redeploy) so a new build picks the values up.
+3. Supabase → Edge Function secrets: add the Vercel URL to `ALLOWED_ORIGINS` and set `SITE_URL` if the CRM URL changed.
+
+A build without these values does not fall back to demo data: it shows "CRM backend not configured" and no records.
 
 In Supabase → Authentication → URL Configuration, set the Site URL to the CRM URL. Disable public sign-ups; staff are invited from the Team page.
 
@@ -175,4 +190,5 @@ Camera scanning needs **HTTPS** (any static host such as Vercel, Netlify or Clou
 
 ## 11. Local preview
 
-`VITE_BACKEND_MODE=local` runs the CRM in the browser with demo data and no backend. Use it for UI review only.
+`VITE_BACKEND_MODE=local` runs the CRM in the browser with demo data and no backend, **only under `npm run dev`**.
+Production builds ignore it, always use Supabase, and do not contain the demo records.

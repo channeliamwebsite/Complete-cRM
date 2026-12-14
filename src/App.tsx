@@ -24,6 +24,7 @@ import { TeamPage } from './components/modules/TeamPage';
 import { WorkspacesPage } from './components/modules/WorkspacesPage';
 import { CategoryDirectoryPage } from './components/modules/CategoryDirectoryPage';
 import { ToastProvider } from './components/ui/CrmUi';
+import { BACKEND_CONFIG_ERROR } from './lib/backend';
 import { authService } from './services/authService';
 import { NavModuleId, UserAccount } from './types/crm';
 
@@ -196,7 +197,23 @@ function CRMWorkspace() {
   );
 }
 
+/** Shown instead of the CRM when the build has no Supabase configuration. No data, no demo fallback. */
+function BackendConfigError() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+      <div role="alert" className="max-w-lg rounded-lg border border-red-200 bg-white p-6 shadow-sm">
+        <h1 className="text-base font-semibold text-red-800 font-display">CRM backend not configured</h1>
+        <p className="mt-2 text-sm text-slate-700">{BACKEND_CONFIG_ERROR}</p>
+        <p className="mt-3 text-xs text-slate-500">
+          No records are shown until the CRM is connected to its Supabase database. See DEPLOYMENT.md.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
+  if (BACKEND_CONFIG_ERROR) return <BackendConfigError />;
   return (
     <ToastProvider>
       <CRMWorkspace />

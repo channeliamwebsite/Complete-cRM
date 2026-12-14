@@ -717,7 +717,7 @@ export function RegistrationsPage({
             required
             value={csvInput}
             onChange={(e) => setCsvInput(e.target.value)}
-            placeholder={`Full Name,Email,Phone,Company,City,Category,Amount\nMaya Nair,maya@founder.in,+919847011223,FounderLabs,Kochi,Delegate,2950`}
+            placeholder={`Full Name,Email,Phone,Company,City,Category,Amount\n<full name>,<email>,<phone>,<company>,<city>,<category>,<amount>`}
             className="w-full rounded-md border border-slate-300 p-3 text-xs font-mono"
           />
           <div className="flex justify-end gap-2">

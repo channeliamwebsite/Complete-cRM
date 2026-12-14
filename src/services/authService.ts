@@ -1,5 +1,5 @@
 import { RealtimeChannel } from '@supabase/supabase-js';
-import { fromDb, getSupabase, isServerMode } from '../lib/backend';
+import { BACKEND_CONFIG_ERROR, fromDb, getSupabase, isServerMode } from '../lib/backend';
 import { NavModuleId, UserAccount, UserRole } from '../types/crm';
 import { crmStore, nowIso, serverStore } from './persistenceAdapter';
 
@@ -217,7 +217,7 @@ export const authService = {
   },
 
   initServerAuth(): void {
-    if (!isServerMode() || authInitialised) return;
+    if (!isServerMode() || BACKEND_CONFIG_ERROR || authInitialised) return;
     authInitialised = true;
     // Read before the client consumes the URL tokens.
     passwordSetupRequired = /type=(invite|recovery)/.test(window.location.hash + window.location.search);

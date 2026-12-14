@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { crmStore } from '../../services/persistenceAdapter';
+import { authService } from '../../services/authService';
 import { teamService } from '../../services/teamService';
 import { useCrmStore } from '../../hooks/useCrmStore';
 import { ConfirmDialog, useToast } from '../ui/CrmUi';
@@ -142,11 +143,12 @@ export function SettingsPage() {
       <div className="rounded-lg border border-slate-200 bg-white p-6 space-y-4">
         <div>
           <h3 className="text-sm font-semibold text-slate-900 font-display">
-            Local Preview Data &amp; Backup
+            {authService.isPreviewMode() ? 'Local Preview Data & Backup' : 'Data Export'}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Export your entire CRM state for migration, restore development preview records, or
-            clear records before connecting the live Supabase database.
+            {authService.isPreviewMode()
+              ? 'Export the preview state, restore development preview records, or clear them.'
+              : 'Download the records you can see as JSON. Use Supabase backups to restore the database.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -158,6 +160,7 @@ export function SettingsPage() {
             <Download className="h-3.5 w-3.5" />
             Export JSON Snapshot
           </button>
+          {authService.isPreviewMode() && (<>
           <button
             type="button"
             onClick={() => setConfirmReset(true)}
@@ -174,6 +177,7 @@ export function SettingsPage() {
             <Trash2 className="h-3.5 w-3.5" />
             Clear All Records (Blank Slate)
           </button>
+          </>)}
         </div>
       </div>
 

@@ -10,17 +10,30 @@ const env = import.meta.env;
 const SUPABASE_URL = env.VITE_SUPABASE_URL as string | undefined;
 const SUPABASE_KEY = (env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY) as string | undefined;
 
-const requestedMode = (env.VITE_BACKEND_MODE as string | undefined) || 'local';
+const requestedMode = (env.VITE_BACKEND_MODE as string | undefined) || '';
 const supabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 /**
- * 'supabase' — production: Supabase Auth + Postgres (RLS) + RPCs + Edge Functions.
- * 'local'    — offline preview: data in this browser's localStorage, seeded with demo records.
+ * 'supabase' — the only data source: Supabase Auth + Postgres (RLS) + RPCs + Edge Functions.
+ * 'local'    — browser-only UI preview with demo records. Only in the Vite dev server, and only when
+ *              VITE_BACKEND_MODE=local is set explicitly. A production build never runs on demo data.
  */
-export const BACKEND_MODE: 'supabase' | 'local' =
-  requestedMode === 'supabase' && supabaseConfigured ? 'supabase' : 'local';
+export const BACKEND_MODE: 'supabase' | 'local' = env.DEV && requestedMode === 'local' ? 'local' : 'supabase';
 
-export const BACKEND_MISCONFIGURED = requestedMode === 'supabase' && !supabaseConfigured;
+/**
+ * Set when the build has no Supabase configuration. The app then shows a configuration error instead of
+ * any data (it never falls back to demo records).
+ */
+export const BACKEND_CONFIG_ERROR: string =
+  BACKEND_MODE === 'supabase' && !supabaseConfigured
+    ? 'This build has no Supabase configuration. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY ' +
+      '(and VITE_BACKEND_MODE=supabase) in the hosting environment, then rebuild and redeploy.'
+    : requestedMode && requestedMode !== 'supabase' && requestedMode !== 'local'
+      ? `Unknown VITE_BACKEND_MODE "${requestedMode}". Use "supabase".`
+      : '';
+
+/** @deprecated kept for existing imports; use BACKEND_CONFIG_ERROR. */
+export const BACKEND_MISCONFIGURED = Boolean(BACKEND_CONFIG_ERROR);
 
 /** True when trusted operations run on the server (Supabase), false in local preview. */
 export const isServerMode = () => BACKEND_MODE === 'supabase';
@@ -30,8 +43,8 @@ export const SUPABASE_FUNCTIONS_URL = SUPABASE_URL ? `${SUPABASE_URL.replace(/\/
 let client: SupabaseClient | null = null;
 
 export function getSupabase(): SupabaseClient {
-  if (!isServerMode()) {
-    throw new Error('Supabase is not configured. Set VITE_BACKEND_MODE=supabase, VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
+  if (!isServerMode() || BACKEND_CONFIG_ERROR) {
+    throw new Error(BACKEND_CONFIG_ERROR || 'Supabase is disabled in local preview mode.');
   }
   if (!client) {
     client = createClient(SUPABASE_URL!, SUPABASE_KEY!, {

@@ -38,6 +38,15 @@ const NEVER_SENT = new Set(['created_at', 'updated_at', 'email_norm', 'phone_nor
 
 const PAGE = 1000; // PostgREST max rows per request
 
+/** Initial-load progress, so pages can show loading and error states instead of an empty screen. */
+export interface LoadStatus {
+  loading: boolean;
+  /** Table → error message for tables that failed to load. */
+  errors: Record<string, string>;
+  /** Last change the database refused (the table is reloaded so the screen shows what is stored). */
+  writeError: string;
+}
+
 /**
  * Mirrors Supabase tables into the in-memory state shape the UI already uses
  * (initial paged load + Realtime changes) and turns local state changes into
@@ -51,6 +60,10 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
   private readyKeys = new Set<string>();
   private user: UserAccount | null = null;
   private generation = 0;
+  private pendingKeys = new Set<string>();
+  private loadErrors: Record<string, string> = {};
+  private status: LoadStatus = { loading: false, errors: {}, writeError: '' };
+  private writeError = '';
 
   constructor(private readonly emptyState: () => CRMDatabaseState) {
     this.state = emptyState();
@@ -90,6 +103,9 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
     });
     this.channel.subscribe();
 
+    this.pendingKeys = new Set(keys);
+    this.loadErrors = {};
+    this.updateStatus();
     keys.forEach((key) => void this.load(key, gen));
     void sb
       .from('org_settings')
@@ -97,7 +113,14 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
       .eq('id', 1)
       .maybeSingle()
       .then(({ data, error }) => {
-        if (error) console.error('[supabase] settings load failed:', error.message);
+        if (error) {
+          console.error('[supabase] settings load failed:', error.message);
+          if (gen === this.generation) {
+            this.loadErrors = { ...this.loadErrors, org_settings: error.message };
+            this.updateStatus();
+            this.emit();
+          }
+        }
         if (data && gen === this.generation) {
           this.state = { ...this.state, settings: { ...this.state.settings, ...fromDb<object>(data) } };
           this.emit();
@@ -109,15 +132,30 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
     const sb = getSupabase();
     const rows: unknown[] = [];
     for (let from = 0; ; from += PAGE) {
-      const { data, error } = await sb.from(TABLES[key]).select('*').range(from, from + PAGE - 1);
-      if (error) {
-        console.error(`[supabase] ${key} load failed:`, error.message);
+      let data: unknown[] | null = null;
+      let message = '';
+      try {
+        const res = await sb.from(TABLES[key]).select('*').range(from, from + PAGE - 1);
+        data = res.data;
+        message = res.error?.message || '';
+      } catch (e) {
+        message = e instanceof Error ? e.message : 'Network error';
+      }
+      if (message || !data) {
+        console.error(`[supabase] ${key} load failed:`, message);
+        if (gen !== this.generation) return;
+        this.pendingKeys.delete(key);
+        this.loadErrors = { ...this.loadErrors, [TABLES[key]]: message || 'No data returned' };
+        this.updateStatus();
+        this.emit();
         return;
       }
       rows.push(...data.map((r) => fromDb(r)));
       if (data.length < PAGE) break;
     }
     if (gen !== this.generation) return;
+    this.pendingKeys.delete(key);
+    this.updateStatus();
     let value = rows;
     if (key === 'badgeTemplates' && rows.length === 0) value = this.emptyState().badgeTemplates; // built-in colours
     this.state = { ...this.state, [key]: value } as CRMDatabaseState;
@@ -130,9 +168,32 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
     if (this.channel) void getSupabase().removeChannel(this.channel);
     this.channel = null;
     this.readyKeys.clear();
+    this.pendingKeys.clear();
+    this.loadErrors = {};
+    this.updateStatus();
     this.user = null;
     this.state = this.emptyState();
     this.emit();
+  }
+
+  private updateStatus(): void {
+    this.status = { loading: this.pendingKeys.size > 0, errors: this.loadErrors, writeError: this.writeError };
+  }
+
+  /** Stable object between changes (safe for useSyncExternalStore-style reads). */
+  getLoadStatus(): LoadStatus {
+    return this.status;
+  }
+
+  dismissWriteError(): void {
+    this.writeError = '';
+    this.updateStatus();
+    this.emit();
+  }
+
+  /** Reload everything for the signed-in user (after a failed load). */
+  retry(): void {
+    if (this.user) this.start(this.user);
   }
 
   isReady(): boolean {
@@ -155,8 +216,15 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
   private persistDiff(prev: CRMDatabaseState, next: CRMDatabaseState): void {
     if (!this.user) return;
     const sb = getSupabase();
-    const report = (what: string) => ({ error }: { error: { message: string } | null }) => {
-      if (error) console.error(`[supabase] ${what} rejected:`, error.message);
+    const gen = this.generation;
+    // A refused write is shown to the user and the table is reloaded, so the screen never keeps an unsaved change.
+    const report = (what: string, key?: CollectionKey) => ({ error }: { error: { message: string } | null }) => {
+      if (!error || gen !== this.generation) return;
+      console.error(`[supabase] ${what} rejected:`, error.message);
+      this.writeError = `Not saved: ${error.message}`;
+      this.updateStatus();
+      this.emit();
+      if (key) void this.load(key, gen);
     };
 
     if (prev.settings !== next.settings) {
@@ -170,6 +238,7 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
       if (before === after) return;
       if (!CLIENT_WRITABLE.includes(key)) {
         console.warn(`[supabase] ignored client-side change to server-owned table "${TABLES[key]}"`);
+        void this.load(key, this.generation); // drop the unsaved local change; show what the database holds
         return;
       }
       const table = TABLES[key];
@@ -182,18 +251,18 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
         if (!old) {
           if (key === 'registrations') continue; // created only via admin_create_registration RPC
           const insert = strip(toDb(this.withWorkspace(key, row, next)));
-          void sb.from(table).insert(insert).then(report(`insert ${table}/${row.id}`));
+          void sb.from(table).insert(insert).then(report(`insert ${table}/${row.id}`, key));
           continue;
         }
         let changed = diff(toDb(old), toDb(row));
         if (key === 'registrations') {
           changed = Object.fromEntries(Object.entries(changed).filter(([c]) => REGISTRATION_EDITABLE.has(c)));
         }
-        if (Object.keys(changed).length) void sb.from(table).update(changed).eq('id', row.id).then(report(`update ${table}/${row.id}`));
+        if (Object.keys(changed).length) void sb.from(table).update(changed).eq('id', row.id).then(report(`update ${table}/${row.id}`, key));
       }
       for (const row of before) {
         if (!afterIds.has(row.id) && key !== 'registrations' && key !== 'activities') {
-          void sb.from(table).delete().eq('id', row.id).then(report(`delete ${table}/${row.id}`));
+          void sb.from(table).delete().eq('id', row.id).then(report(`delete ${table}/${row.id}`, key));
         }
       }
     });
