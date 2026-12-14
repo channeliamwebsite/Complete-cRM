@@ -39,3 +39,48 @@
 3. **Student group:** one group booking (coordinator, institution, count) plus one registration per student, each with its own ticket after payment. One Razorpay order covers the group total (tier price × students). The payment confirmation marks every member Paid.
 4. **Media document:** a private Supabase Storage bucket. The upload goes through the server-side relay; staff open it with signed URLs.
 5. **Relay:** a `shepower/v1/register` route in the snippet, checked with a nonce, a honeypot and a per-IP limit. It HMAC-signs the request to `website-registration`, so no secret reaches the browser.
+
+---
+
+## Update 2026-12-14 — Mega Summit / Roadshow split (snippet v1.1.0)
+
+### Website state
+| Item | State |
+|---|---|
+| `/register/` (page 960) | Mega Summit, Kochi only. 4 categories, no city choice, every submission tagged `eventCode: SP27-KOCHI`. Needs snippet v1.1.0 pasted. |
+| `/roadshow/` (page 967) | New page. 3 location cards (TVM / CLT / TCR) → `SP27-TVM` / `SP27-CLT` / `SP27-TCR`. Deep links `#tvm`, `#calicut`, `#thrissur`. Shows a placeholder line until snippet v1.1.0 is pasted. |
+| Header menu (5) | Home `/` · About `/#about` · Focus Areas `/#focus-areas` · Legacy `/#legacy` · Contact `/#contact` · Editions `/editions/` (+4 sub-items) · Register `/register/` · Roadshows `/roadshow/` |
+| Footer menu (7) | About, Focus Areas, Previous Editions (all `/#…`), + Register (969), Roadshows (970) |
+| Homepage CTAs | Hero, header, footer, speaker drawer → `/register/`; 8 track buttons → `/register/#delegate`; masterclass cards → `/roadshow/#tvm`, `#thrissur`, `#calicut` |
+| Popup 69 | Unlinked from every page; not deleted. Partnership tab untouched. |
+
+Undo revisions: home 7 → 971, header 63 → 973, edition 1.0 (641) → 958.
+
+### Payload the app sends (live mode) → mapping the relay must do
+The app POSTs `payload` (JSON) + optional `mediaId` file to `shepower/v1/register` (route not built yet). Existing `website-registration` → `public.website_registration(p)` accepts:
+`eventCode | eventId, category, ticketType, fullName, email, phone, whatsapp, designation, notes, source, state, submissionId` and returns
+`{registrationId, registrationNumber, duplicate, registrationStatus, paymentStatus, payment, paymentNote?}` (201 new / 200 duplicate).
+
+| App field | CRM field | Note |
+|---|---|---|
+| `eventCode` | `eventCode` | Relay must **whitelist per page**: summit → only `SP27-KOCHI`; roadshow → only `SP27-TVM/CLT/TCR`. Never trust the browser's value alone. |
+| `category` delegate/speaker/media/student | `category` Delegate/Speaker/Media/Student | Capitalise. Roadshow categories (tvm/calicut/thrissur) → `Delegate` (until a roadshow category is approved). |
+| `fullName, email, phone, designation, submissionId` | same | — |
+| `organization` / `institution` | **no column in RPC** | Use `company` column (exists on `registrations`, not read by the RPC) → RPC change needed. |
+| `profile, experience, profileUrl, students[], coordinator` | **no home** | Needs `details jsonb`. |
+| `mediaId` file | **no home** | Needs private Storage bucket. |
+
+### Blocking gaps (minimal additive migration, not yet written or run)
+1. **Speaker/Media would auto-confirm.** A price-0 tier sets Complimentary + Confirmed. Add `approval_status text check (in ('Not required','Applied','Under Review','Approved','Rejected'))`; the RPC sets `Applied` and `registration_status='Pending'` for Speaker/Media; `set_registration_status('approve')` sets `Approved` + Confirmed. Scanner already refuses non-Confirmed.
+2. **`details jsonb` + `company`** read by `website_registration`.
+3. **Student group:** `group_bookings(id, event_id, coordinator…, student_count, razorpay_order_id, payment_status)` + `registrations.group_booking_id`; one Razorpay order for the group; on verified payment every child registration → Paid/Confirmed, one QR each. `razorpay-verify`/`razorpay-webhook` need a group branch (demonstrated requirement).
+4. **Media document:** private bucket `media-accreditation`, path `{registration_id}/{uuid}.{ext}`, uploaded by the relay via a signed upload URL; staff-only read.
+5. **Events:** create `SP27-KOCHI`, `SP27-TVM`, `SP27-CLT`, `SP27-TCR` in the CRM with ticket tiers (prices from the business, not invented).
+6. **Relay route** in the snippet: validate nonce, rate-limit, map fields, HMAC-sign to `website-registration`; secret in `wp-config.php` only.
+
+### Business decisions still needed
+- Kochi summit date, venue, Delegate price, Student per-head price (and min/max group size).
+- Roadshow dates, venues, fee (free or paid), and fields beyond name/email/phone/organisation.
+- Whether Speaker registration is open application or invitation-code only.
+- Whether masterclasses = roadshows (homepage masterclass cards now point to `/roadshow/`).
+- When to delete popup 69.

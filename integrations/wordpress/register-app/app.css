@@ -13,6 +13,13 @@
 #spr .spr-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){
 #spr .spr-cards{grid-template-columns:1fr}}
+#spr .spr-meta{display:inline-block;margin:1.25rem 0 0;padding:.45rem .8rem;border-left:2px solid var(--r);background:var(--i);font-size:.82rem;font-weight:600;color:var(--o)}
+#spr .spr-meta:empty{display:none}
+#spr .spr-cards.spr-n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:720px){
+#spr .spr-cards.spr-n3{grid-template-columns:1fr}}
+#spr .spr-card{min-height:100%}
+#spr .spr-hint strong{font-weight:600;color:var(--o)}
 #spr .spr-card{display:flex;flex-direction:column;gap:.6rem;text-align:left;background:#fff;border:1px solid var(--p);padding:1.5rem;cursor:pointer;font:inherit;color:inherit;transition:border-color .2s,box-shadow .2s,transform .2s}
 #spr .spr-card:hover{border-color:var(--r);box-shadow:0 10px 30px rgba(23,59,104,.08);transform:translateY(-2px)}
 #spr .spr-card:focus-visible,#spr .spr-btn:focus-visible,#spr .spr-loc input:focus-visible+span,#spr input:focus-visible,#spr select:focus-visible,#spr textarea:focus-visible{outline:2px solid var(--r);outline-offset:2px}

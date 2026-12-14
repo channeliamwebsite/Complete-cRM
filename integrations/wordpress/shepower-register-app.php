@@ -1,9 +1,10 @@
 <?php
 /**
- * ShePower 2027 — registration app for https://shepower.in/register/
+ * ShePower 2027 — registration app: Mega Summit (Kochi) at /register/ and Roadshows (TVM, CLT, TCR) at /roadshow/
  *
  * Install: Code Snippets → Add New → PHP, paste this whole file, "Run everywhere", Activate.
- * It renders only on the WordPress page with slug "register" (the Elementor header/footer stay).
+ * It renders only on the pages with slugs "register" (Mega Summit) and "roadshow" (Roadshows); the header/footer stay.
+ * Each registration carries an explicit eventCode (SP27-KOCHI, SP27-TVM, SP27-CLT, SP27-TCR); the two pages never share categories.
  *
  * Phase 2 (this version): UI only. SHEPOWER_REG_LIVE is false, so nothing is sent anywhere;
  * the final step shows a preview confirmation. Phase 4 adds the server-side submission route.
@@ -14,18 +15,19 @@ if (!defined('ABSPATH')) exit;
 if (!defined('SHEPOWER_REG_LIVE')) define('SHEPOWER_REG_LIVE', false);
 
 function shepower_reg_is_page(): bool {
-    return is_page('register');
+    return is_page(['register', 'roadshow']);
 }
 
 add_action('wp_enqueue_scripts', function () {
     if (!shepower_reg_is_page()) return;
-    wp_register_style('shepower-reg', false, [], '1.0.0');
+    wp_register_style('shepower-reg', false, [], '1.1.0');
     wp_enqueue_style('shepower-reg');
     wp_add_inline_style('shepower-reg', shepower_reg_css());
-    wp_register_script('shepower-reg', false, [], '1.0.0', true);
+    wp_register_script('shepower-reg', false, [], '1.1.0', true);
     wp_enqueue_script('shepower-reg');
     wp_add_inline_script('shepower-reg', 'window.SPREG=' . wp_json_encode([
         'live'     => (bool) SHEPOWER_REG_LIVE,
+        'mode'     => is_page('roadshow') ? 'roadshow' : 'summit',
         'endpoint' => esc_url_raw(rest_url('shepower/v1/register')),
         'nonce'    => wp_create_nonce('wp_rest'),
     ]) . ';' . shepower_reg_js());
@@ -54,6 +56,13 @@ function shepower_reg_css(): string {
 #spr .spr-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){
 #spr .spr-cards{grid-template-columns:1fr}}
+#spr .spr-meta{display:inline-block;margin:1.25rem 0 0;padding:.45rem .8rem;border-left:2px solid var(--r);background:var(--i);font-size:.82rem;font-weight:600;color:var(--o)}
+#spr .spr-meta:empty{display:none}
+#spr .spr-cards.spr-n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:720px){
+#spr .spr-cards.spr-n3{grid-template-columns:1fr}}
+#spr .spr-card{min-height:100%}
+#spr .spr-hint strong{font-weight:600;color:var(--o)}
 #spr .spr-card{display:flex;flex-direction:column;gap:.6rem;text-align:left;background:#fff;border:1px solid var(--p);padding:1.5rem;cursor:pointer;font:inherit;color:inherit;transition:border-color .2s,box-shadow .2s,transform .2s}
 #spr .spr-card:hover{border-color:var(--r);box-shadow:0 10px 30px rgba(23,59,104,.08);transform:translateY(-2px)}
 #spr .spr-card:focus-visible,#spr .spr-btn:focus-visible,#spr .spr-loc input:focus-visible+span,#spr input:focus-visible,#spr select:focus-visible,#spr textarea:focus-visible{outline:2px solid var(--r);outline-offset:2px}
@@ -117,9 +126,10 @@ function shepower_reg_css(): string {
 function shepower_reg_html(): string {
     return '<div class="spr" id="spr">
   <div class="spr-head">
-    <p class="spr-eyebrow">She Power 2027 · Registration</p>
-    <h1>Choose how you\'ll join us</h1>
-    <p>Select a registration type. It takes about two minutes, and you can review everything before you submit.</p>
+    <p class="spr-eyebrow" id="spr-eyebrow">She Power 2027</p>
+    <h1 id="spr-title">Registration</h1>
+    <p id="spr-intro"></p>
+    <p class="spr-meta" id="spr-meta"></p>
   </div>
   <div id="spr-view" aria-live="polite"></div>
   <noscript><p>Please enable JavaScript to register.</p></noscript>
@@ -130,22 +140,34 @@ function shepower_reg_js(): string {
     return '(function(){
 \'use strict\';
 var CFG=window.SPREG||{live:false};
-var LOCS=[[\'TVM\',\'Thiruvananthapuram\',\'TVM\'],[\'CLT\',\'Calicut\',\'Kozhikode\'],[\'TCR\',\'Thrissur\',\'Thrissur\']];
-var CATS={
- delegate:{title:\'Delegate Pass\',tag:\'Paid\',desc:\'Full access to the summit sessions, masterclasses and networking.\',
-  steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\',\'location\']],[\'Professional\',[\'organization\',\'designation\']]]},
- speaker:{title:\'Speaker Pass\',tag:\'By invitation\',desc:\'Apply to speak. Our programme team reviews every application; no payment is needed.\',
-  steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\',\'location\']],[\'Your profile\',[\'organization\',\'designation\',\'profile\',\'experience\',\'profileUrl\']]]},
- media:{title:\'Media\',tag:\'Free · Approval\',desc:\'Accreditation for journalists and creators covering the summit, subject to approval.\',
-  steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\',\'location\']],[\'Media credentials\',[\'organization\',\'designation\',\'mediaId\',\'profileUrl\']]]},
- student:{title:\'Student Group\',tag:\'Group booking\',desc:\'Register a group of students from your institution with one coordinator.\',
-  steps:[[\'Institution\',[\'institution\',\'coordinator\',\'email\',\'phone\',\'location\']],[\'Students\',[\'studentCount\',\'students\']]]}
+var MODE=CFG.mode===\'roadshow\'?\'roadshow\':\'summit\';
+var SITES={
+ summit:{eyebrow:\'She Power 2027 · Mega Summit\',title:\'ShePower 2027 — Mega Summit, Kochi\',
+  intro:\'Choose a registration type. It takes about two minutes, and you can review everything before you submit.\',meta:\'Venue city: Kochi, Kerala\',cta:\'Register\',back:\'All registration types\',
+  cats:{
+   delegate:{title:\'Delegate Pass\',tag:\'Paid\',desc:\'Full access to the summit sessions, networking and experiences.\',event:\'SP27-KOCHI\',eventLabel:\'Mega Summit · Kochi\',
+    steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\']],[\'Professional\',[\'organization\',\'designation\']]]},
+   speaker:{title:\'Speaker Pass\',tag:\'By invitation / approval\',desc:\'Apply to share expertise and experience at the summit.\',event:\'SP27-KOCHI\',eventLabel:\'Mega Summit · Kochi\',
+    steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\']],[\'Your profile\',[\'organization\',\'designation\',\'profile\',\'experience\',\'profileUrl\']]]},
+   media:{title:\'Media\',tag:\'Free · Approval required\',desc:\'Media accreditation for journalists and creators.\',event:\'SP27-KOCHI\',eventLabel:\'Mega Summit · Kochi\',
+    steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\']],[\'Media credentials\',[\'organization\',\'designation\',\'mediaId\',\'profileUrl\']]]},
+   student:{title:\'Student Group\',tag:\'Group registration\',desc:\'Institutional participation for student groups.\',event:\'SP27-KOCHI\',eventLabel:\'Mega Summit · Kochi\',
+    steps:[[\'Institution\',[\'institution\',\'coordinator\',\'email\',\'phone\']],[\'Students\',[\'studentCount\',\'students\']]]}}},
+ roadshow:{eyebrow:\'She Power 2027 · Roadshows\',title:\'ShePower 2027 — Roadshows\',
+  intro:\'Bringing leadership, conversations and opportunities closer to women across Kerala.\',meta:\'Roadshows are separate from the Kochi Mega Summit. Dates and venues will be announced.\',cta:\'Register for this roadshow\',back:\'All roadshows\',
+  cats:{
+   tvm:{title:\'Thiruvananthapuram\',tag:\'TVM\',desc:\'ShePower Roadshow in the capital city. Date and venue to be announced.\',event:\'SP27-TVM\',eventLabel:\'Roadshow · Thiruvananthapuram\',
+    optional:[\'organization\'],steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\',\'organization\']]]},
+   calicut:{title:\'Calicut\',tag:\'CLT\',desc:\'ShePower Roadshow in Kozhikode. Date and venue to be announced.\',event:\'SP27-CLT\',eventLabel:\'Roadshow · Calicut\',
+    optional:[\'organization\'],steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\',\'organization\']]]},
+   thrissur:{title:\'Thrissur\',tag:\'TCR\',desc:\'ShePower Roadshow in the cultural capital. Date and venue to be announced.\',event:\'SP27-TCR\',eventLabel:\'Roadshow · Thrissur\',
+    optional:[\'organization\'],steps:[[\'Your details\',[\'fullName\',\'email\',\'phone\',\'organization\']]]}}}
 };
+var SITE=SITES[MODE],CATS=SITE.cats;
 var F={
  fullName:{label:\'Full name\',type:\'text\',req:1,ac:\'name\',max:120},
  email:{label:\'Email\',type:\'email\',req:1,ac:\'email\',max:200},
  phone:{label:\'Phone\',type:\'tel\',req:1,ac:\'tel\',hint:\'Include the country code if outside India.\',max:20},
- location:{label:\'Preferred location\',type:\'loc\',req:1},
  organization:{label:\'Organization\',type:\'text\',req:1,ac:\'organization\',max:160},
  designation:{label:\'Designation\',type:\'text\',req:1,ac:\'organization-title\',max:120},
  profile:{label:\'Professional profile\',type:\'textarea\',req:1,full:1,hint:\'A short bio, in under 150 words.\',max:1500},
@@ -161,26 +183,26 @@ F.email.labelFor={student:\'Coordinator email\'};F.phone.labelFor={student:\'Coo
 F.organization.labelFor={media:\'Media organization\'};
 
 var view=document.getElementById(\'spr-view\'), st=null;
+[\'eyebrow\',\'title\',\'intro\',\'meta\'].forEach(function(k){var el=document.getElementById(\'spr-\'+k);if(el)el.textContent=SITE[k]});
 function esc(s){return String(s==null?\'\':s).replace(/[&<>"\']/g,function(c){return{\'&\':\'&amp;\',\'<\':\'&lt;\',\'>\':\'&gt;\',\'"\':\'&quot;\',"\'":\'&#39;\'}[c]})}
+function isReq(k){return !!F[k].req&&(CATS[st.cat].optional||[]).indexOf(k)<0}
 function lab(k){var f=F[k];return (f.labelFor&&f.labelFor[st.cat])||f.label}
 function uid(){return \'web-\'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2))}
 
 function home(){
  st=null; history.replaceState(null,\'\',location.pathname);
- view.innerHTML=\'<div class="spr-cards">\'+Object.keys(CATS).map(function(k){var c=CATS[k];
-  return \'<button type="button" class="spr-card" data-cat="\'+k+\'"><span class="spr-tag">\'+c.tag+\'</span><h2>\'+c.title+\'</h2><p>\'+c.desc+\'</p><span class="spr-go">Register →</span></button>\'}).join(\'\')+\'</div>\';
+ view.innerHTML=\'<div class="spr-cards spr-n\'+Object.keys(CATS).length+\'">\'+Object.keys(CATS).map(function(k){var c=CATS[k];
+  return \'<button type="button" class="spr-card" data-cat="\'+k+\'"><span class="spr-tag">\'+c.tag+\'</span><h2>\'+c.title+\'</h2><p>\'+c.desc+\'</p><span class="spr-go">\'+SITE.cta+\' →</span></button>\'}).join(\'\')+\'</div>\';
  view.querySelectorAll(\'[data-cat]\').forEach(function(b){b.onclick=function(){start(b.dataset.cat)}});
 }
 function start(cat){st={cat:cat,step:0,data:{studentCount:\'\',students:[]},sub:uid()};history.replaceState(null,\'\',\'#\'+cat);render();focusTop()}
 function focusTop(){var h=view.querySelector(\'h2\');if(h){h.setAttribute(\'tabindex\',\'-1\');h.focus({preventScroll:true});}document.getElementById(\'spr\').scrollIntoView({behavior:\'smooth\',block:\'start\'})}
 
 function field(k){
- var f=F[k],v=st.data[k]==null?\'\':st.data[k],id=\'spr-\'+k,req=f.req?\' <span class="req" aria-hidden="true">*</span>\':\'\',
+ var f=F[k],v=st.data[k]==null?\'\':st.data[k],id=\'spr-\'+k,req=isReq(k)?\' <span class="req" aria-hidden="true">*</span>\':\'\',
   hint=f.hint?\'<span class="spr-hint" id="\'+id+\'-h">\'+f.hint+\'</span>\':\'\',
   desc=\' aria-describedby="\'+(f.hint?id+\'-h \':\'\')+id+\'-e"\',err=\'<span class="spr-err" id="\'+id+\'-e"></span>\',
-  common=\' id="\'+id+\'" name="\'+k+\'"\'+(f.req?\' required aria-required="true"\':\'\')+desc;
- if(f.type===\'loc\') return \'<fieldset class="spr-f full" id="\'+id+\'"\'+desc+\'><legend>\'+lab(k)+req+\'</legend><div class="spr-locs" role="radiogroup">\'+
-  LOCS.map(function(l){return \'<label class="spr-loc"><input type="radio" name="location" value="\'+l[0]+\'"\'+(v===l[0]?\' checked\':\'\')+\'><span>\'+l[1]+\'<small>\'+l[2]+\'</small></span></label>\'}).join(\'\')+\'</div>\'+err+\'</fieldset>\';
+  common=\' id="\'+id+\'" name="\'+k+\'"\'+(isReq(k)?\' required aria-required="true"\':\'\')+desc;
  if(f.type===\'students\') return \'<div class="spr-f full" id="spr-students"><p class="spr-hint">Enter each student\\\'s name. Email and phone are optional; each student gets their own QR ticket.</p><div id="spr-att"></div>\'+err.replace(id+\'-e\',\'spr-students-e\')+\'</div>\';
  var input=f.type===\'textarea\'?\'<textarea\'+common+\' maxlength="\'+f.max+\'">\'+esc(v)+\'</textarea>\':
   f.type===\'file\'?\'<input type="file"\'+common+\' accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">\'+(st.data.mediaIdName?\'<span class="spr-hint">Selected: \'+esc(st.data.mediaIdName)+\'</span>\':\'\'):
@@ -205,8 +227,8 @@ function render(){
  var bar=\'<ol class="spr-steps" aria-hidden="true">\'+Array.from({length:total},function(_,i){return \'<li class="\'+(i<=st.step?\'on\':\'\')+\'"></li>\'}).join(\'\')+\'</ol>\'+
   \'<p class="spr-steplabel">Step \'+(st.step+1)+\' of \'+total+\' · \'+(review?\'Review\':steps[st.step][0])+\'</p>\';
  var body=review?reviewHtml():\'<div class="spr-grid">\'+steps[st.step][1].map(field).join(\'\')+\'</div>\';
- view.innerHTML=\'<div class="spr-panel"><div class="spr-top"><button type="button" class="spr-back" id="spr-change">← All registration types</button><span class="spr-tag">\'+c.tag+\'</span></div>\'+
-  bar+\'<h2>\'+(review?\'Review and submit\':c.title)+\'</h2><p class="spr-hint" style="margin:0 0 1.5rem">\'+(review?\'Check your details. You can go back to change anything.\':\'Fields marked <span class="req">*</span> are required.\')+\'</p>\'+
+ view.innerHTML=\'<div class="spr-panel"><div class="spr-top"><button type="button" class="spr-back" id="spr-change">← \'+SITE.back+\'</button><span class="spr-tag">\'+c.tag+\'</span></div>\'+
+  bar+\'<h2>\'+(review?\'Review and submit\':c.title)+\'</h2><p class="spr-hint" style="margin:0 0 1.5rem">\'+(review?\'Check your details. You can go back to change anything.\':\'Event: <strong>\'+c.eventLabel+\'</strong>. Fields marked <span class="req">*</span> are required.\')+\'</p>\'+
   \'<div id="spr-alert" role="alert"></div><form id="spr-form" novalidate><div class="spr-hp" aria-hidden="true"><label>Leave empty<input name="website" tabindex="-1" autocomplete="off"></label></div>\'+body+
   \'<div class="spr-actions">\'+(st.step>0?\'<button type="button" class="spr-btn ghost" id="spr-prev">Back</button>\':\'<span></span>\')+
   \'<button type="submit" class="spr-btn" id="spr-next">\'+(review?submitLabel():\'Continue\')+\'</button></div></form></div>\';
@@ -216,7 +238,7 @@ function render(){
  attendees();
  document.getElementById(\'spr-form\').onsubmit=function(e){e.preventDefault();if(review)return submit();collect();if(validate()){st.step++;render();focusTop()}};
 }
-function submitLabel(){return {delegate:\'Submit and continue to payment\',student:\'Submit group and continue to payment\',speaker:\'Submit application\',media:\'Submit for accreditation\'}[st.cat]}
+function submitLabel(){return {delegate:\'Submit and continue to payment\',student:\'Submit group and continue to payment\',speaker:\'Submit application\',media:\'Submit for accreditation\'}[st.cat]||\'Submit registration\'}
 
 function collect(){
  var form=document.getElementById(\'spr-form\');if(!form)return;
@@ -230,10 +252,9 @@ var EMAIL=/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;
 function digits(v){return String(v||\'\').replace(/\\D/g,\'\').length}
 function check(k,v){
  var f=F[k];
- if(f.type===\'loc\')return v?\'\':\'Choose a location.\';
  if(f.type===\'file\'){var file=st.data.mediaIdFile;if(!file)return f.req?\'Upload your media ID or a supporting document.\':\'\';
   if(!/\\.(pdf|jpe?g|png)$/i.test(file.name))return \'Use a PDF, JPG or PNG file.\';if(file.size>5*1024*1024)return \'The file must be 5 MB or smaller.\';return \'\'}
- if(f.req&&!v)return lab(k)+\' is required.\';
+ if(isReq(k)&&!v)return lab(k)+\' is required.\';
  if(!v)return \'\';
  if(f.type===\'email\'&&!EMAIL.test(v))return \'Enter a valid email address, like name@example.com.\';
  if(f.type===\'tel\'&&(digits(v)<10||digits(v)>15))return \'Enter a phone number with 10 to 15 digits.\';
@@ -259,14 +280,14 @@ function validate(){
 }
 
 function reviewHtml(){
- var rows=[];CATS[st.cat].steps.forEach(function(s){s[1].forEach(function(k){
-  var v=k===\'location\'?(LOCS.filter(function(l){return l[0]===st.data.location})[0]||[])[1]:k===\'mediaId\'?st.data.mediaIdName:k===\'students\'?st.data.students.map(function(s){return s.name}).join(\', \'):st.data[k];
+  var rows=[\'<dt>Event</dt><dd>\'+esc(CATS[st.cat].eventLabel)+\'</dd>\'];CATS[st.cat].steps.forEach(function(s){s[1].forEach(function(k){
+  var v=k===\'mediaId\'?st.data.mediaIdName:k===\'students\'?st.data.students.map(function(s){return s.name}).join(\', \'):st.data[k];
   rows.push(\'<dt>\'+esc(lab(k))+\'</dt><dd>\'+(v?esc(v):\'—\')+\'</dd>\')})});
  return \'<dl class="spr-review">\'+rows.join(\'\')+\'</dl><div class="spr-check"><input type="checkbox" id="spr-consent" required aria-required="true" aria-describedby="spr-consent-e"><label for="spr-consent">I confirm these details are correct and agree that Channeliam may contact me about She Power 2027 by email and WhatsApp.</label></div><span class="spr-err" id="spr-consent-e"></span>\';
 }
 
 function payload(){
- var d=st.data,p={category:st.cat,location:d.location,submissionId:st.sub,consent:true};
+ var d=st.data,p={eventCode:CATS[st.cat].event,registrationType:MODE,category:st.cat,submissionId:st.sub,consent:true};
  [\'fullName\',\'email\',\'phone\',\'organization\',\'designation\',\'profile\',\'experience\',\'profileUrl\',\'institution\',\'coordinator\',\'studentCount\'].forEach(function(k){if(d[k])p[k]=d[k]});
  if(st.cat===\'student\'){p.fullName=d.coordinator;p.organization=d.institution;p.students=d.students}
  return p;
@@ -291,7 +312,8 @@ function done(res){
   delegate:[\'Registration received\',\'Next, complete the payment to confirm your Delegate Pass. Your QR ticket is emailed once payment is verified.\'],
   student:[\'Group registration received\',\'Next, complete the group payment. Each student\\\'s QR ticket is emailed to the coordinator once payment is verified.\'],
   speaker:[\'Application received\',\'Our programme team will review your application and contact you by email. There is nothing to pay.\'],
-  media:[\'Accreditation request received\',\'We will review your request and email you. Your media pass is issued once approved.\']}[st.cat];
+  media:[\'Accreditation request received\',\'We will review your request and email you. Your media pass is issued once approved.\']}[st.cat]
+  ||[\'Registration received\',\'Thank you for registering for the \'+CATS[st.cat].title+\' roadshow. We will email you the date, venue and next steps once they are announced.\'];
  view.innerHTML=\'<div class="spr-panel spr-done" role="status"><div class="spr-mark" aria-hidden="true">✓</div><h2 tabindex="-1">\'+msg[0]+\'</h2>\'+
   \'<p>Your reference</p><span class="spr-ref">\'+esc(res.registrationNumber||\'\')+\'</span><p>\'+msg[1]+\'</p>\'+
   (res.preview?\'<p class="spr-note">Preview mode: nothing was sent. Registrations open once the CRM connection is switched on.</p>\':\'\')+
