@@ -1,0 +1,73 @@
+#spr{--o:var(--ocean,#173B68);--r:var(--royal,#285A91);--i:var(--ice,#E8F1F8);--w:var(--softwhite,#FAFCFE);--p:var(--powder,#A9C5DF);--err:#B42318;--ok:#1F7A4D;
+  font-family:var(--font-sans,"Plus Jakarta Sans"),system-ui,sans-serif;color:var(--o);max-width:1080px;margin:0 auto;padding:clamp(2rem,6vw,5rem) clamp(1rem,4vw,2rem) 5rem;line-height:1.6}
+#spr button,#spr input,#spr select,#spr textarea{white-space:normal;text-transform:none;letter-spacing:normal;box-shadow:none;text-shadow:none;margin:0;border-radius:0;line-height:1.4}
+#spr a.spr-btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+#spr *{box-sizing:border-box}
+#spr h1,#spr h2,#spr h3{font-family:var(--font-serif,"Cormorant Garamond"),Georgia,serif;font-weight:500;line-height:1.1;margin:0;color:var(--o)}
+#spr .spr-eyebrow{font-size:.72rem;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--r);margin:0 0 .75rem}
+#spr .spr-head{max-width:640px;margin-bottom:2.5rem}
+#spr .spr-head h1{font-size:clamp(2.4rem,6vw,3.6rem)}
+#spr .spr-head p{margin:1rem 0 0;color:#3d5675;font-size:1rem}
+#spr .spr-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem}
+@media(max-width:960px){
+#spr .spr-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){
+#spr .spr-cards{grid-template-columns:1fr}}
+#spr .spr-card{display:flex;flex-direction:column;gap:.6rem;text-align:left;background:#fff;border:1px solid var(--p);padding:1.5rem;cursor:pointer;font:inherit;color:inherit;transition:border-color .2s,box-shadow .2s,transform .2s}
+#spr .spr-card:hover{border-color:var(--r);box-shadow:0 10px 30px rgba(23,59,104,.08);transform:translateY(-2px)}
+#spr .spr-card:focus-visible,#spr .spr-btn:focus-visible,#spr .spr-loc input:focus-visible+span,#spr input:focus-visible,#spr select:focus-visible,#spr textarea:focus-visible{outline:2px solid var(--r);outline-offset:2px}
+#spr .spr-card h2{font-size:1.75rem}
+#spr .spr-card p{margin:0;font-size:.9rem;color:#3d5675;flex:1}
+#spr .spr-tag{align-self:flex-start;font-size:.68rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;padding:.3rem .6rem;background:var(--i);color:var(--o)}
+#spr .spr-card .spr-go{font-size:.72rem;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--r)}
+#spr .spr-panel{background:#fff;border:1px solid var(--p);padding:clamp(1.25rem,4vw,2.5rem);max-width:760px}
+#spr .spr-top{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.5rem;flex-wrap:wrap}
+#spr .spr-back{background:none;border:0;padding:0;font:inherit;font-size:.8rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--r);cursor:pointer}
+#spr .spr-steps{display:flex;gap:.4rem;list-style:none;margin:0 0 .5rem;padding:0}
+#spr .spr-steps li{flex:1;height:4px;background:var(--i)}
+#spr .spr-steps li.on{background:var(--r)}
+#spr .spr-steplabel{font-size:.8rem;color:#3d5675;margin:0 0 1.75rem}
+#spr .spr-panel h2{font-size:2rem;margin-bottom:.25rem}
+#spr .spr-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem 1.25rem}
+@media(max-width:640px){
+#spr .spr-grid{grid-template-columns:1fr}}
+#spr .spr-f{display:flex;flex-direction:column;gap:.35rem}
+#spr .spr-f.full{grid-column:1/-1}
+#spr label,#spr legend{font-size:.82rem;font-weight:600;color:var(--o)}
+#spr .req{color:var(--err)}
+#spr input,#spr select,#spr textarea{font:inherit;font-size:1rem;color:var(--o);background:var(--w);border:1px solid var(--p);border-radius:0;padding:.75rem .85rem;width:100%;min-height:48px}
+#spr textarea{min-height:110px;resize:vertical}
+#spr [aria-invalid=true]{border-color:var(--err);background:#fff8f7}
+#spr .spr-hint{font-size:.78rem;color:#5b7290}
+#spr .spr-err{font-size:.78rem;color:var(--err);min-height:0}
+#spr fieldset{border:0;padding:0;margin:0}
+#spr .spr-locs{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin-top:.5rem}
+@media(max-width:560px){
+#spr .spr-locs{grid-template-columns:1fr}}
+#spr .spr-loc{position:relative;display:block;cursor:pointer}
+#spr .spr-loc input{position:absolute;opacity:0;width:1px;height:1px}
+#spr .spr-loc span{display:block;border:1px solid var(--p);padding:.9rem 1rem;background:var(--w);font-weight:600}
+#spr .spr-loc small{display:block;font-weight:400;color:#5b7290;font-size:.78rem}
+#spr .spr-loc input:checked+span{border-color:var(--r);background:var(--i);box-shadow:inset 0 0 0 1px var(--r)}
+#spr .spr-actions{display:flex;justify-content:space-between;gap:1rem;margin-top:2rem;flex-wrap:wrap}
+#spr .spr-btn{font:inherit;font-size:.75rem;font-weight:600;letter-spacing:.16em;text-transform:uppercase;padding:1rem 1.75rem;border:1px solid var(--o);background:var(--o);color:var(--w);cursor:pointer;min-height:48px;transition:background .2s}
+#spr .spr-btn:hover{background:var(--r);border-color:var(--r)}
+#spr .spr-btn.ghost{background:transparent;color:var(--o)}
+#spr .spr-btn.ghost:hover{background:var(--i)}
+#spr .spr-btn[disabled]{opacity:.6;cursor:progress}
+#spr .spr-att{border:1px solid var(--i);padding:1rem;margin-top:.75rem}
+#spr .spr-att h3{font-size:1.2rem;margin-bottom:.75rem;font-family:inherit;font-weight:600}
+#spr .spr-review{margin:0;display:grid;grid-template-columns:minmax(120px,30%) 1fr;gap:.5rem 1rem;font-size:.92rem}
+#spr .spr-review dt{color:#5b7290}
+#spr .spr-review dd{margin:0;word-break:break-word}
+#spr .spr-check{display:flex;gap:.75rem;align-items:flex-start;margin-top:1.5rem}
+#spr .spr-check input{width:20px;min-height:20px;height:20px;margin-top:.2rem;flex:none}
+#spr .spr-check label{font-weight:400;font-size:.88rem}
+#spr .spr-alert{padding:.9rem 1rem;margin-bottom:1.25rem;font-size:.9rem;border-left:3px solid var(--err);background:#fff8f7;color:var(--err)}
+#spr .spr-done{text-align:left}
+#spr .spr-done .spr-mark{width:48px;height:48px;border-radius:50%;background:var(--i);display:grid;place-items:center;color:var(--ok);font-size:1.5rem;margin-bottom:1rem}
+#spr .spr-done p{color:#3d5675}
+#spr .spr-ref{display:inline-block;font-weight:600;letter-spacing:.06em;background:var(--i);padding:.35rem .7rem;margin:.25rem 0 1rem}
+#spr .spr-note{font-size:.8rem;color:#5b7290;margin-top:1rem}
+#spr .spr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#spr .spr-hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}

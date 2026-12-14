@@ -1,0 +1,176 @@
+(function(){
+'use strict';
+var CFG=window.SPREG||{live:false};
+var LOCS=[['TVM','Thiruvananthapuram','TVM'],['CLT','Calicut','Kozhikode'],['TCR','Thrissur','Thrissur']];
+var CATS={
+ delegate:{title:'Delegate Pass',tag:'Paid',desc:'Full access to the summit sessions, masterclasses and networking.',
+  steps:[['Your details',['fullName','email','phone','location']],['Professional',['organization','designation']]]},
+ speaker:{title:'Speaker Pass',tag:'By invitation',desc:'Apply to speak. Our programme team reviews every application; no payment is needed.',
+  steps:[['Your details',['fullName','email','phone','location']],['Your profile',['organization','designation','profile','experience','profileUrl']]]},
+ media:{title:'Media',tag:'Free · Approval',desc:'Accreditation for journalists and creators covering the summit, subject to approval.',
+  steps:[['Your details',['fullName','email','phone','location']],['Media credentials',['organization','designation','mediaId','profileUrl']]]},
+ student:{title:'Student Group',tag:'Group booking',desc:'Register a group of students from your institution with one coordinator.',
+  steps:[['Institution',['institution','coordinator','email','phone','location']],['Students',['studentCount','students']]]}
+};
+var F={
+ fullName:{label:'Full name',type:'text',req:1,ac:'name',max:120},
+ email:{label:'Email',type:'email',req:1,ac:'email',max:200},
+ phone:{label:'Phone',type:'tel',req:1,ac:'tel',hint:'Include the country code if outside India.',max:20},
+ location:{label:'Preferred location',type:'loc',req:1},
+ organization:{label:'Organization',type:'text',req:1,ac:'organization',max:160},
+ designation:{label:'Designation',type:'text',req:1,ac:'organization-title',max:120},
+ profile:{label:'Professional profile',type:'textarea',req:1,full:1,hint:'A short bio, in under 150 words.',max:1500},
+ experience:{label:'Experience',type:'textarea',req:1,full:1,hint:'Topics you speak on and past speaking experience.',max:1500},
+ profileUrl:{label:'Profile or portfolio URL',type:'url',req:0,full:1,ac:'url',max:300,ph:'https://'},
+ mediaId:{label:'Media ID or supporting document',type:'file',req:1,full:1,hint:'PDF, JPG or PNG, up to 5 MB.'},
+ institution:{label:'Institution / college name',type:'text',req:1,full:1,ac:'organization',max:200},
+ coordinator:{label:'Faculty coordinator',type:'text',req:1,ac:'name',max:120},
+ studentCount:{label:'Number of students',type:'number',req:1,min:1,max:100},
+ students:{label:'Student details',type:'students'}
+};
+F.email.labelFor={student:'Coordinator email'};F.phone.labelFor={student:'Coordinator phone'};
+F.organization.labelFor={media:'Media organization'};
+
+var view=document.getElementById('spr-view'), st=null;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function lab(k){var f=F[k];return (f.labelFor&&f.labelFor[st.cat])||f.label}
+function uid(){return 'web-'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2))}
+
+function home(){
+ st=null; history.replaceState(null,'',location.pathname);
+ view.innerHTML='<div class="spr-cards">'+Object.keys(CATS).map(function(k){var c=CATS[k];
+  return '<button type="button" class="spr-card" data-cat="'+k+'"><span class="spr-tag">'+c.tag+'</span><h2>'+c.title+'</h2><p>'+c.desc+'</p><span class="spr-go">Register →</span></button>'}).join('')+'</div>';
+ view.querySelectorAll('[data-cat]').forEach(function(b){b.onclick=function(){start(b.dataset.cat)}});
+}
+function start(cat){st={cat:cat,step:0,data:{studentCount:'',students:[]},sub:uid()};history.replaceState(null,'','#'+cat);render();focusTop()}
+function focusTop(){var h=view.querySelector('h2');if(h){h.setAttribute('tabindex','-1');h.focus({preventScroll:true});}document.getElementById('spr').scrollIntoView({behavior:'smooth',block:'start'})}
+
+function field(k){
+ var f=F[k],v=st.data[k]==null?'':st.data[k],id='spr-'+k,req=f.req?' <span class="req" aria-hidden="true">*</span>':'',
+  hint=f.hint?'<span class="spr-hint" id="'+id+'-h">'+f.hint+'</span>':'',
+  desc=' aria-describedby="'+(f.hint?id+'-h ':'')+id+'-e"',err='<span class="spr-err" id="'+id+'-e"></span>',
+  common=' id="'+id+'" name="'+k+'"'+(f.req?' required aria-required="true"':'')+desc;
+ if(f.type==='loc') return '<fieldset class="spr-f full" id="'+id+'"'+desc+'><legend>'+lab(k)+req+'</legend><div class="spr-locs" role="radiogroup">'+
+  LOCS.map(function(l){return '<label class="spr-loc"><input type="radio" name="location" value="'+l[0]+'"'+(v===l[0]?' checked':'')+'><span>'+l[1]+'<small>'+l[2]+'</small></span></label>'}).join('')+'</div>'+err+'</fieldset>';
+ if(f.type==='students') return '<div class="spr-f full" id="spr-students"><p class="spr-hint">Enter each student\'s name. Email and phone are optional; each student gets their own QR ticket.</p><div id="spr-att"></div>'+err.replace(id+'-e','spr-students-e')+'</div>';
+ var input=f.type==='textarea'?'<textarea'+common+' maxlength="'+f.max+'">'+esc(v)+'</textarea>':
+  f.type==='file'?'<input type="file"'+common+' accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">'+(st.data.mediaIdName?'<span class="spr-hint">Selected: '+esc(st.data.mediaIdName)+'</span>':''):
+  '<input type="'+f.type+'"'+common+' value="'+esc(v)+'"'+(f.ac?' autocomplete="'+f.ac+'"':'')+(f.max&&f.type!=='number'?' maxlength="'+f.max+'"':'')+(f.type==='number'?' min="'+f.min+'" max="'+f.max+'" inputmode="numeric"':'')+(f.type==='tel'?' inputmode="tel"':'')+(f.ph?' placeholder="'+f.ph+'"':'')+'>';
+ return '<div class="spr-f'+(f.full?' full':'')+'"><label for="'+id+'">'+lab(k)+req+'</label>'+input+hint+err+'</div>';
+}
+
+function attendees(){
+ var box=document.getElementById('spr-att');if(!box)return;
+ var n=Math.max(0,Math.min(100,parseInt(st.data.studentCount,10)||0));
+ while(st.data.students.length<n)st.data.students.push({name:'',email:'',phone:''});
+ st.data.students.length=n;
+ box.innerHTML=st.data.students.map(function(s,i){var p='spr-s'+i;return '<div class="spr-att"><h3>Student '+(i+1)+'</h3><div class="spr-grid">'+
+  '<div class="spr-f"><label for="'+p+'n">Name <span class="req" aria-hidden="true">*</span></label><input id="'+p+'n" data-i="'+i+'" data-k="name" required aria-required="true" maxlength="120" value="'+esc(s.name)+'" aria-describedby="'+p+'n-e"><span class="spr-err" id="'+p+'n-e"></span></div>'+
+  '<div class="spr-f"><label for="'+p+'e">Email</label><input id="'+p+'e" type="email" data-i="'+i+'" data-k="email" maxlength="200" value="'+esc(s.email)+'" aria-describedby="'+p+'e-e"><span class="spr-err" id="'+p+'e-e"></span></div>'+
+  '<div class="spr-f"><label for="'+p+'p">Phone</label><input id="'+p+'p" type="tel" inputmode="tel" data-i="'+i+'" data-k="phone" maxlength="20" value="'+esc(s.phone)+'" aria-describedby="'+p+'p-e"><span class="spr-err" id="'+p+'p-e"></span></div></div></div>'}).join('');
+ box.querySelectorAll('input').forEach(function(el){el.oninput=function(){st.data.students[el.dataset.i][el.dataset.k]=el.value.trim()}});
+}
+
+function render(){
+ var c=CATS[st.cat],steps=c.steps,total=steps.length+1,review=st.step===steps.length;
+ var bar='<ol class="spr-steps" aria-hidden="true">'+Array.from({length:total},function(_,i){return '<li class="'+(i<=st.step?'on':'')+'"></li>'}).join('')+'</ol>'+
+  '<p class="spr-steplabel">Step '+(st.step+1)+' of '+total+' · '+(review?'Review':steps[st.step][0])+'</p>';
+ var body=review?reviewHtml():'<div class="spr-grid">'+steps[st.step][1].map(field).join('')+'</div>';
+ view.innerHTML='<div class="spr-panel"><div class="spr-top"><button type="button" class="spr-back" id="spr-change">← All registration types</button><span class="spr-tag">'+c.tag+'</span></div>'+
+  bar+'<h2>'+(review?'Review and submit':c.title)+'</h2><p class="spr-hint" style="margin:0 0 1.5rem">'+(review?'Check your details. You can go back to change anything.':'Fields marked <span class="req">*</span> are required.')+'</p>'+
+  '<div id="spr-alert" role="alert"></div><form id="spr-form" novalidate><div class="spr-hp" aria-hidden="true"><label>Leave empty<input name="website" tabindex="-1" autocomplete="off"></label></div>'+body+
+  '<div class="spr-actions">'+(st.step>0?'<button type="button" class="spr-btn ghost" id="spr-prev">Back</button>':'<span></span>')+
+  '<button type="submit" class="spr-btn" id="spr-next">'+(review?submitLabel():'Continue')+'</button></div></form></div>';
+ document.getElementById('spr-change').onclick=home;
+ var prev=document.getElementById('spr-prev');if(prev)prev.onclick=function(){collect();st.step--;render();focusTop()};
+ var cnt=document.getElementById('spr-studentCount');if(cnt){cnt.oninput=function(){collect();attendees()}}
+ attendees();
+ document.getElementById('spr-form').onsubmit=function(e){e.preventDefault();if(review)return submit();collect();if(validate()){st.step++;render();focusTop()}};
+}
+function submitLabel(){return {delegate:'Submit and continue to payment',student:'Submit group and continue to payment',speaker:'Submit application',media:'Submit for accreditation'}[st.cat]}
+
+function collect(){
+ var form=document.getElementById('spr-form');if(!form)return;
+ form.querySelectorAll('input[name],textarea[name],select[name]').forEach(function(el){
+  if(el.name==='website')return;
+  if(el.type==='radio'){if(el.checked)st.data[el.name]=el.value;return}
+  if(el.type==='file'){if(el.files&&el.files[0]){st.data.mediaIdFile=el.files[0];st.data.mediaIdName=el.files[0].name}return}
+  st.data[el.name]=el.value.trim()});
+}
+var EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function digits(v){return String(v||'').replace(/\D/g,'').length}
+function check(k,v){
+ var f=F[k];
+ if(f.type==='loc')return v?'':'Choose a location.';
+ if(f.type==='file'){var file=st.data.mediaIdFile;if(!file)return f.req?'Upload your media ID or a supporting document.':'';
+  if(!/\.(pdf|jpe?g|png)$/i.test(file.name))return 'Use a PDF, JPG or PNG file.';if(file.size>5*1024*1024)return 'The file must be 5 MB or smaller.';return ''}
+ if(f.req&&!v)return lab(k)+' is required.';
+ if(!v)return '';
+ if(f.type==='email'&&!EMAIL.test(v))return 'Enter a valid email address, like name@example.com.';
+ if(f.type==='tel'&&(digits(v)<10||digits(v)>15))return 'Enter a phone number with 10 to 15 digits.';
+ if(f.type==='url'&&!/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(v))return 'Enter a full link starting with https://';
+ if(f.type==='number'){var n=parseInt(v,10);if(!(n>=f.min&&n<=f.max))return 'Enter a number from '+f.min+' to '+f.max+'.'}
+ if((k==='fullName'||k==='coordinator')&&v.length<2)return 'Enter the full name.';
+ return '';
+}
+function setErr(id,msg){var el=document.getElementById(id),e=document.getElementById(id+'-e');if(el)el.setAttribute('aria-invalid',msg?'true':'false');if(e)e.textContent=msg}
+function validate(){
+ var bad=[],keys=CATS[st.cat].steps[st.step][1];
+ keys.forEach(function(k){if(k==='students')return;var m=check(k,st.data[k]);setErr('spr-'+k,m);if(m)bad.push('spr-'+k)});
+ if(keys.indexOf('students')>-1){
+  st.data.students.forEach(function(s,i){var p='spr-s'+i,m;
+   m=s.name.length<2?'Enter the student\'s name.':'';setErr(p+'n',m);if(m)bad.push(p+'n');
+   m=s.email&&!EMAIL.test(s.email)?'Enter a valid email or leave it empty.':'';setErr(p+'e',m);if(m)bad.push(p+'e');
+   m=s.phone&&(digits(s.phone)<10||digits(s.phone)>15)?'Use 10 to 15 digits or leave it empty.':'';setErr(p+'p',m);if(m)bad.push(p+'p')});
+ }
+ var a=document.getElementById('spr-alert');
+ a.innerHTML=bad.length?'<div class="spr-alert">Please fix '+bad.length+' field'+(bad.length>1?'s':'')+' before continuing.</div>':'';
+ if(bad.length){var first=document.getElementById(bad[0]);var t=first&&(first.matches('fieldset')?first.querySelector('input'):first);if(t)t.focus()}
+ return !bad.length;
+}
+
+function reviewHtml(){
+ var rows=[];CATS[st.cat].steps.forEach(function(s){s[1].forEach(function(k){
+  var v=k==='location'?(LOCS.filter(function(l){return l[0]===st.data.location})[0]||[])[1]:k==='mediaId'?st.data.mediaIdName:k==='students'?st.data.students.map(function(s){return s.name}).join(', '):st.data[k];
+  rows.push('<dt>'+esc(lab(k))+'</dt><dd>'+(v?esc(v):'—')+'</dd>')})});
+ return '<dl class="spr-review">'+rows.join('')+'</dl><div class="spr-check"><input type="checkbox" id="spr-consent" required aria-required="true" aria-describedby="spr-consent-e"><label for="spr-consent">I confirm these details are correct and agree that Channeliam may contact me about She Power 2027 by email and WhatsApp.</label></div><span class="spr-err" id="spr-consent-e"></span>';
+}
+
+function payload(){
+ var d=st.data,p={category:st.cat,location:d.location,submissionId:st.sub,consent:true};
+ ['fullName','email','phone','organization','designation','profile','experience','profileUrl','institution','coordinator','studentCount'].forEach(function(k){if(d[k])p[k]=d[k]});
+ if(st.cat==='student'){p.fullName=d.coordinator;p.organization=d.institution;p.students=d.students}
+ return p;
+}
+
+function submit(){
+ var c=document.getElementById('spr-consent');
+ if(!c.checked){setErr('spr-consent','Please confirm to continue.');c.focus();return}
+ var btn=document.getElementById('spr-next'),alert=document.getElementById('spr-alert');
+ if(document.querySelector('#spr-form [name=website]').value)return; // bot
+ btn.disabled=true;btn.textContent='Submitting…';alert.innerHTML='';
+ if(!CFG.live){setTimeout(function(){done({preview:true,registrationNumber:'PREVIEW'})},600);return}
+ var body=new FormData();body.append('payload',JSON.stringify(payload()));if(st.data.mediaIdFile)body.append('mediaId',st.data.mediaIdFile);
+ fetch(CFG.endpoint,{method:'POST',body:body,headers:{'X-WP-Nonce':CFG.nonce},credentials:'same-origin'})
+  .then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error(j.message||j.error||'Registration failed. Please try again.');return j})})
+  .then(done)
+  .catch(function(e){btn.disabled=false;btn.textContent=submitLabel();alert.innerHTML='<div class="spr-alert">'+esc(e.message)+' Your details are kept; you can try again.</div>';alert.focus&&alert.focus()});
+}
+
+function done(res){
+ var msg={
+  delegate:['Registration received','Next, complete the payment to confirm your Delegate Pass. Your QR ticket is emailed once payment is verified.'],
+  student:['Group registration received','Next, complete the group payment. Each student\'s QR ticket is emailed to the coordinator once payment is verified.'],
+  speaker:['Application received','Our programme team will review your application and contact you by email. There is nothing to pay.'],
+  media:['Accreditation request received','We will review your request and email you. Your media pass is issued once approved.']}[st.cat];
+ view.innerHTML='<div class="spr-panel spr-done" role="status"><div class="spr-mark" aria-hidden="true">✓</div><h2 tabindex="-1">'+msg[0]+'</h2>'+
+  '<p>Your reference</p><span class="spr-ref">'+esc(res.registrationNumber||'')+'</span><p>'+msg[1]+'</p>'+
+  (res.preview?'<p class="spr-note">Preview mode: nothing was sent. Registrations open once the CRM connection is switched on.</p>':'')+
+  '<div class="spr-actions"><button type="button" class="spr-btn ghost" id="spr-again">Register someone else</button><a class="spr-btn" href="/">Back to She Power</a></div></div>';
+ document.getElementById('spr-again').onclick=home;focusTop();
+}
+
+function route(){var h=location.hash.slice(1);if(CATS[h]){if(!st||st.cat!==h)start(h)}else if(!h)home()}
+window.addEventListener('hashchange',route);
+route();
+})();
