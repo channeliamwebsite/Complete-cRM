@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Building2, Edit3, Plus } from 'lucide-react';
+import { AlertTriangle, Archive, Building2, Edit3, Loader2, Plus, Trash2 } from 'lucide-react';
 import { useRawCrmStore } from '../../hooks/useCrmStore';
 import { authService } from '../../services/authService';
+import { backendGateway, WorkspaceDeletionCheck } from '../../services/backendGateway';
 import { logActivity } from '../../services/activityService';
 import { crmStore, nowIso } from '../../services/persistenceAdapter';
 import { scopeStateToWorkspace, workspaceScope } from '../../services/workspaceScope';
@@ -16,6 +17,61 @@ export function WorkspacesPage() {
   const [editing, setEditing] = useState<WorkspaceRecord | null>(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ id: '', name: '', brandName: '', primaryColor: '#0F2544', status: 'Active' as WorkspaceRecord['status'] });
+  const isSuperAdmin = authService.getCurrentUser()?.role === 'SUPER_ADMIN';
+
+  // ---- delete workspace (Super Admin; enforced again by public.delete_workspace)
+  const [deleting, setDeleting] = useState<WorkspaceRecord | null>(null);
+  const [check, setCheck] = useState<WorkspaceDeletionCheck | null>(null);
+  const [checkError, setCheckError] = useState('');
+  const [confirmName, setConfirmName] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const openDelete = async (w: WorkspaceRecord) => {
+    setDeleting(w);
+    setCheck(null);
+    setCheckError('');
+    setConfirmName('');
+    try {
+      setCheck(await backendGateway.workspaceDeletionCheck(w.id));
+    } catch (err) {
+      setCheckError((err as Error).message);
+    }
+  };
+  const closeDelete = () => {
+    if (!busy) setDeleting(null);
+  };
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setBusy(true);
+    try {
+      const res = await backendGateway.deleteWorkspace(deleting.id, confirmName);
+      if (res.deleted) {
+        if (workspaceScope.get() === deleting.id) workspaceScope.set('ALL');
+        notify('success', 'Workspace Deleted', deleting.name);
+        setDeleting(null);
+      } else {
+        setCheck((c) => (c ? { ...c, blockers: res.blockers || [], canDelete: false, counts: res.counts || c.counts } : c));
+        notify('error', 'Workspace Not Deleted', (res.blockers || [])[0] || 'Deletion was refused.');
+      }
+    } catch (err) {
+      notify('error', 'Workspace Not Deleted', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const archiveInstead = async () => {
+    if (!deleting) return;
+    setBusy(true);
+    try {
+      await backendGateway.archiveWorkspace(deleting.id);
+      notify('success', 'Workspace Archived', `${deleting.name} is archived. A Super Admin can restore it from Edit.`);
+      setDeleting(null);
+    } catch (err) {
+      notify('error', 'Archive Failed', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -138,11 +194,141 @@ export function WorkspacesPage() {
                   <Edit3 className="h-3.5 w-3.5" />
                   Edit
                 </button>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void openDelete(w)}
+                    className="inline-flex items-center gap-1 rounded-md border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Workspace
+                  </button>
+                )}
               </div>
             </div>
           );
         })}
       </div>
+
+      <ModalDialog open={!!deleting} onClose={closeDelete} title="Delete Workspace" maxWidth="max-w-lg">
+        {deleting && (
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center gap-3">
+              <span
+                className="h-11 w-11 rounded-md flex items-center justify-center text-white"
+                style={{ backgroundColor: deleting.primaryColor }}
+                aria-label={`${deleting.name} logo`}
+              >
+                <Building2 className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-slate-900 font-display">{deleting.name}</div>
+                <div className="text-slate-500">
+                  {deleting.brandName} · <span className="font-mono">{deleting.id}</span> · {deleting.status}
+                </div>
+              </div>
+            </div>
+
+            {checkError && <p className="rounded-md bg-red-50 px-3 py-2 text-red-700">{checkError}</p>}
+            {!check && !checkError && (
+              <p className="flex items-center gap-2 text-slate-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking what depends on this workspace…
+              </p>
+            )}
+
+            {check && (
+              <>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {(
+                    [
+                      ['Events', check.counts.events],
+                      ['Registrations', check.counts.registrations],
+                      ['Attendees', check.counts.attendees],
+                      ['Payments', check.counts.payments],
+                      ['Tickets', check.counts.tickets],
+                      ['Users', check.counts.users],
+                    ] as const
+                  ).map(([label, n]) => (
+                    <div key={label} className="rounded bg-slate-50 py-2">
+                      <div className="font-semibold text-slate-900">{n}</div>
+                      <div className="text-[10px] text-slate-500">{label}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Also checked: {check.counts.contacts} contacts, {check.counts.leads} leads, {check.counts.sponsors} sponsors,{' '}
+                  {check.counts.campaigns} campaigns, {check.counts.messages} messages, {check.counts.groupBookings} group
+                  bookings, {check.counts.activities} activity log entries.
+                </p>
+
+                {!check.canDelete ? (
+                  <div className="space-y-3">
+                    <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                      <div className="mb-1 flex items-center gap-1.5 font-semibold">
+                        <AlertTriangle className="h-3.5 w-3.5" /> This workspace cannot be deleted safely
+                      </div>
+                      <ul className="list-disc space-y-0.5 pl-5">
+                        {check.blockers.map((b) => (
+                          <li key={b}>{b}</li>
+                        ))}
+                      </ul>
+                      <p className="mt-2">
+                        Nothing has been deleted. Archive it instead: staff lose access, new registrations stop, and all
+                        records are kept. A Super Admin can restore it later from Edit.
+                      </p>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={closeDelete} className="rounded-md border border-slate-200 px-4 py-2">
+                        Cancel
+                      </button>
+                      {deleting.status === 'Active' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void archiveInstead()}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#0F2544] px-4 py-2 font-medium text-white disabled:opacity-50"
+                        >
+                          <Archive className="h-3.5 w-3.5" /> Archive Instead
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="rounded-md bg-red-50 px-3 py-2 text-red-800">
+                      Nothing depends on this workspace. Deleting it removes only the workspace itself and cannot be undone.
+                    </p>
+                    <label className="block space-y-1">
+                      <span className="font-medium text-slate-700">
+                        Type <span className="font-mono font-semibold">{deleting.name}</span> to confirm
+                      </span>
+                      <input
+                        value={confirmName}
+                        onChange={(e) => setConfirmName(e.target.value)}
+                        autoComplete="off"
+                        className="w-full rounded-md border border-slate-300 px-3 py-2"
+                      />
+                    </label>
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={closeDelete} className="rounded-md border border-slate-200 px-4 py-2">
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || confirmName !== deleting.name}
+                        onClick={() => void confirmDelete()}
+                        className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-4 py-2 font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete Workspace
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </ModalDialog>
 
       <ModalDialog open={open} onClose={() => setOpen(false)} title={editing ? 'Edit Workspace' : 'New Workspace'}>
         <form onSubmit={save} className="space-y-3 text-xs">

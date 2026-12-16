@@ -191,6 +191,11 @@ export class SupabaseMirrorStore implements CRMPersistenceAdapter {
     this.emit();
   }
 
+  /** Re-read one table after a server-side change (e.g. an RPC that deleted a row). */
+  reload(key: CollectionKey): Promise<void> {
+    return this.user ? this.load(key, this.generation) : Promise.resolve();
+  }
+
   /** Reload everything for the signed-in user (after a failed load). */
   retry(): void {
     if (this.user) this.start(this.user);

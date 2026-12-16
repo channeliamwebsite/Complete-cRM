@@ -11,6 +11,7 @@ import {
   TicketRecord,
   UserAccount,
   UserRole,
+  WorkspaceRecord,
 } from '../types/crm';
 import { attendanceService, ScanVerificationResult } from './attendanceService';
 import { authService } from './authService';
@@ -18,6 +19,7 @@ import { badgeService } from './badgeService';
 import { paymentService } from './paymentService';
 import { RegistrationCreateInput, registrationService } from './registrationService';
 import { teamService } from './teamService';
+import { serverStore } from './persistenceAdapter';
 import { ticketService } from './ticketService';
 
 /**
@@ -60,6 +62,40 @@ export type CheckInResult = ScanVerificationResult & {
 };
 
 export type RegistrationInput = RegistrationCreateInput;
+
+export interface WorkspaceDeletionCounts {
+  events: number;
+  registrations: number;
+  attendees: number;
+  payments: number;
+  tickets: number;
+  users: number;
+  contacts: number;
+  leads: number;
+  sponsors: number;
+  campaigns: number;
+  messages: number;
+  badgeLogs: number;
+  groupBookings: number;
+  activities: number;
+}
+
+export interface WorkspaceDeletionCheck {
+  workspace: WorkspaceRecord;
+  counts: WorkspaceDeletionCounts;
+  blockers: string[];
+  canDelete: boolean;
+}
+
+export interface WorkspaceDeletionResult {
+  deleted: boolean;
+  blockers?: string[];
+  counts?: WorkspaceDeletionCounts;
+}
+
+function requireServer(what: string): void {
+  if (!isServerMode()) throw new Error(`${what} requires the Supabase backend.`);
+}
 
 export const backendGateway = {
   mode(): 'supabase' | 'local' {
@@ -224,6 +260,28 @@ export const backendGateway = {
       return;
     }
     teamService.deleteUser(id);
+  },
+
+  // ------------------------------------------------------------- workspaces (Super Admin)
+  /** Counts of everything that depends on a workspace, and why it cannot be deleted (if so). */
+  async workspaceDeletionCheck(workspaceId: string): Promise<WorkspaceDeletionCheck> {
+    requireServer('Workspace deletion');
+    return rpc('workspace_deletion_check', { p_workspace_id: workspaceId });
+  },
+
+  /** Deletes an empty workspace. Refusals come back as { deleted: false, blockers } and are audit-logged. */
+  async deleteWorkspace(workspaceId: string, confirmName: string): Promise<WorkspaceDeletionResult> {
+    requireServer('Workspace deletion');
+    const res = await rpc<WorkspaceDeletionResult>('delete_workspace', { p_workspace_id: workspaceId, p_confirm_name: confirmName });
+    if (res.deleted) await serverStore?.reload('workspaces');
+    return res;
+  },
+
+  async archiveWorkspace(workspaceId: string): Promise<WorkspaceRecord> {
+    requireServer('Workspace archiving');
+    const res = await rpc<WorkspaceRecord>('archive_workspace', { p_workspace_id: workspaceId });
+    await serverStore?.reload('workspaces');
+    return res;
   },
 
   // ------------------------------------------------------------- integrations
