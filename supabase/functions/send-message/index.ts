@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
     }
     try {
       const qr = claimed.kind === 'ticket' ? await ticketQr(sb, claimed.ticket_id) : null;
-      const providerId = claimed.channel === 'Email' ? await sendEmail(claimed, qr) : await sendWhatsApp(sb, claimed, qr);
+      const providerId = claimed.channel === 'Email' ? await sendEmail(sb, claimed, qr) : await sendWhatsApp(sb, claimed, qr);
       await sb.from('messages').update({
         status: 'Sent', provider_message_id: providerId, provider_response_note: 'Accepted by provider.', attempts: claimed.attempts + 1,
       }).eq('id', id);
@@ -66,12 +66,51 @@ async function ticketQr(sb: Admin, ticketId: string | null): Promise<Uint8Array 
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-async function sendEmail(m: Msg, qr: Uint8Array | null): Promise<string> {
+type EmailCtx = {
+  reg: { full_name: string; registration_number: string; category: string; ticket_type: string; company: string } | null;
+  ev: { name: string; start_date: string; start_time: string; venue: string; city: string; workspace_id: string } | null;
+  brand: { brand_name: string; primary_color: string } | null;
+};
+
+/** Branded HTML: workspace colour and name, attendee and event details, the QR ticket (inline, cid:ticket-qr). */
+function emailHtml(m: Msg, c: EmailCtx, hasQr: boolean): string {
+  const color = /^#[0-9a-f]{6}$/i.test(c.brand?.primary_color ?? '') ? c.brand!.primary_color : '#0F2544';
+  const brand = escapeHtml(c.brand?.brand_name || 'Channeliam Events');
+  const row = (k: string, v: string | undefined) =>
+    v ? `<tr><td style="padding:6px 12px 6px 0;color:#64748b;white-space:nowrap">${k}</td><td style="padding:6px 0;font-weight:600">${escapeHtml(v)}</td></tr>` : '';
+  const when = [c.ev?.start_date, c.ev?.start_time].filter(Boolean).join(' · ');
+  const where = [c.ev?.venue, c.ev?.city].filter(Boolean).join(', ');
+  const details = c.reg
+    ? `<table role="presentation" style="border-collapse:collapse;font-size:14px;margin:16px 0">${
+        row('Name', c.reg.full_name) + row('Registration ID', c.reg.registration_number) +
+        row('Pass', c.reg.ticket_type || c.reg.category) + row('Organisation', c.reg.company) +
+        row('Event', c.ev?.name) + row('Date', when) + row('Venue', where)}</table>`
+    : '';
+  const qrBlock = hasQr
+    ? `<div style="text-align:center;margin:20px 0"><img src="cid:ticket-qr" alt="QR ticket" width="240" height="240" style="display:inline-block"/>
+       <p style="font-size:12px;color:#64748b;margin:8px 0 0">Show this QR code at the registration desk. Do not share it; it admits one person once.</p></div>`
+    : '';
+  return `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
+<table role="presentation" width="100%" style="border-collapse:collapse"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" style="max-width:560px;border-collapse:collapse;background:#ffffff;border-radius:8px;overflow:hidden">
+<tr><td style="background:${color};color:#ffffff;padding:18px 24px;font-size:18px;font-weight:700">${brand}</td></tr>
+<tr><td style="padding:24px;font-size:15px;line-height:1.5"><p style="margin:0">${escapeHtml(m.body)}</p>${details}${qrBlock}</td></tr>
+<tr><td style="padding:14px 24px;background:#f8fafc;font-size:12px;color:#64748b">${brand} · This is an automated message about your registration.</td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+async function sendEmail(sb: Admin, m: Msg, qr: Uint8Array | null): Promise<string> {
   const key = env('RESEND_API_KEY');
   const from = env('EMAIL_FROM');
   if (!key || !from) throw new ConfigError('Email provider not configured (RESEND_API_KEY / EMAIL_FROM).');
-  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0f172a"><p>${escapeHtml(m.body)}</p>${
-    qr ? '<p><img src="cid:ticket-qr" alt="QR ticket" width="240" height="240"/></p>' : ''}</div>`;
+  const { data: reg } = await sb.from('registrations').select('full_name, registration_number, category, ticket_type, company')
+    .eq('id', m.registration_id ?? '').maybeSingle();
+  const { data: ev } = await sb.from('events').select('name, start_date, start_time, venue, city, workspace_id')
+    .eq('id', m.event_id ?? '').maybeSingle();
+  const { data: brand } = ev?.workspace_id
+    ? await sb.from('workspaces').select('brand_name, primary_color').eq('id', ev.workspace_id).maybeSingle()
+    : { data: null };
+  const html = emailHtml(m, { reg, ev, brand }, Boolean(qr));
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': m.id },
