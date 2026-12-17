@@ -173,7 +173,7 @@ async function sendWhatsApp(sb: Admin, m: Msg, qr: Uint8Array | null): Promise<s
   return body.messages[0].id;
 }
 
-const HUB_TICKET_TEMPLATE = 'shepower_ticket';
+const HUB_TICKET_TEMPLATE = 'shepower_utility';
 
 /**
  * WhatsApp through the Channeliam WhatsApp Hub, which holds the Meta credentials.
