@@ -2,7 +2,7 @@
 // Status flow: Queued → Pending Provider (claimed) → Sent (provider accepted, providerMessageId stored)
 //              → Delivered / Failed (provider webhooks). Never marks Delivered itself.
 import QRCode from 'npm:qrcode@1';
-import { adminClient, env, json, safeEqual } from '../_shared/util.ts';
+import { adminClient, env, hmacHex, json, safeEqual, toBase64 } from '../_shared/util.ts';
 
 const MAX_ATTEMPTS = 5;
 const GRAPH = 'https://graph.facebook.com/v21.0';
@@ -125,6 +125,8 @@ async function sendEmail(sb: Admin, m: Msg, qr: Uint8Array | null): Promise<stri
 }
 
 async function sendWhatsApp(sb: Admin, m: Msg, qr: Uint8Array | null): Promise<string> {
+  const hubUrl = env('WHATSAPP_HUB_URL');
+  if (hubUrl) return sendViaHub(sb, m, qr, hubUrl);
   const token = env('WHATSAPP_TOKEN');
   const phoneId = env('WHATSAPP_PHONE_NUMBER_ID');
   if (!token || !phoneId) throw new ConfigError('WhatsApp provider not configured (WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID).');
@@ -169,4 +171,42 @@ async function sendWhatsApp(sb: Admin, m: Msg, qr: Uint8Array | null): Promise<s
   const body = (await res.json().catch(() => ({}))) as { messages?: { id: string }[]; error?: { message?: string } };
   if (!res.ok || !body.messages?.[0]?.id) throw new Error(`WhatsApp ${res.status}: ${body.error?.message || 'rejected'}`);
   return body.messages[0].id;
+}
+
+const HUB_TICKET_TEMPLATE = 'shepower_ticket';
+
+/**
+ * WhatsApp through the Channeliam WhatsApp Hub, which holds the Meta credentials.
+ * The CRM message id is the Hub's idempotency key, so a retry never sends twice.
+ * Signed: X-Hub-Signature = sha256=hex(HMAC(HUB_INTEGRATION_SECRET, `${timestamp}.${body}`)).
+ * Returns the WhatsApp message id; a Hub answer with retryable: false fails the message for good.
+ */
+async function sendViaHub(sb: Admin, m: Msg, qr: Uint8Array | null, hubUrl: string): Promise<string> {
+  const secret = env('HUB_INTEGRATION_SECRET');
+  const workspaceId = env('WHATSAPP_HUB_WORKSPACE_ID');
+  if (!secret || !workspaceId) throw new ConfigError('WhatsApp Hub not configured (HUB_INTEGRATION_SECRET / WHATSAPP_HUB_WORKSPACE_ID).');
+  if (m.kind !== 'ticket' || !qr) throw new ConfigError(`Only QR ticket messages are sent through the WhatsApp Hub (approved template ${HUB_TICKET_TEMPLATE}).`);
+  const { data: reg } = await sb.from('registrations').select('full_name').eq('id', m.registration_id ?? '').maybeSingle();
+  const digits = m.recipient_address.replace(/\D/g, '');
+  const raw = JSON.stringify({
+    idempotencyKey: m.id,
+    workspaceId,
+    to: digits.length === 10 ? `91${digits}` : digits,
+    template: HUB_TICKET_TEMPLATE,
+    language: 'en',
+    variables: [String(reg?.full_name || m.recipient_name).trim().slice(0, 60)],
+    headerImage: { mimeType: 'image/png', base64: toBase64(qr) },
+  });
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const res = await fetch(`${hubUrl.replace(/\/+$/, '')}/api/integrations/ticket`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Hub-Timestamp': timestamp, 'X-Hub-Signature': `sha256=${await hmacHex(secret, `${timestamp}.${raw}`)}` },
+    body: raw,
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as { waMessageId?: string; error?: string; retryable?: boolean };
+  if (res.ok && body.waMessageId) return body.waMessageId;
+  const why = `WhatsApp Hub ${res.status}: ${body.error || 'rejected'}`;
+  if (body.retryable === false) throw new ConfigError(why);
+  throw new Error(why);
 }
