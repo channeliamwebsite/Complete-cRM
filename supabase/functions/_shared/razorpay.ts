@@ -16,6 +16,13 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers: { Authorization: authHeader(), 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
   const body = (await res.json().catch(() => ({}))) as T & { error?: { description?: string } };
+  if (res.status === 401) {
+    // Diagnose key mismatches without exposing the secret: public key id suffix, lengths, short secret fingerprint.
+    const id = env('RAZORPAY_KEY_ID');
+    const secret = env('RAZORPAY_KEY_SECRET');
+    const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))), (b) => b.toString(16).padStart(2, '0')).join('');
+    console.error('razorpay auth rejected', { keyIdEnd: id.slice(-4), keyIdLength: id.length, secretLength: secret.length, secretSha8: sha.slice(0, 8) });
+  }
   if (!res.ok) throw new Error(`Razorpay ${res.status}: ${body.error?.description || 'request failed'}`);
   return body;
 }
