@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Printer, Search } from 'lucide-react';
 import { badgeService } from '../../services/badgeService';
 import { formatDateTime } from '../../services/csvUtils';
 import { REGISTRATION_CATEGORIES } from '../../services/registrationService';
-import { ticketService } from '../../services/ticketService';
+import { BADGE_THEMES_2027 } from '../../services/badgeDesign';
+import { renderPdfFirstPage } from '../../services/pdfPreview';
 import { useCrmStore } from '../../hooks/useCrmStore';
 import { authService } from '../../services/authService';
 import { backendGateway } from '../../services/backendGateway';
@@ -18,7 +19,8 @@ export function BadgesPage({ selectedEventId }: { selectedEventId: string }) {
   const [activeCategory, setActiveCategory] = useState<RegistrationCategory>('Delegate');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [previewQrUrl, setPreviewQrUrl] = useState<string>('');
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const [previewState, setPreviewState] = useState<'empty' | 'loading' | 'ready' | 'error'>('empty');
   const [paperSize, setPaperSize] = useState<BadgePaperSize>(() => printService.getConfig().paperSize);
   const printedRegIds = useMemo(
     () => new Set(badgeLogs.filter((l) => l.printStatus !== 'Failed').map((l) => l.registrationId)),
@@ -52,38 +54,48 @@ export function BadgesPage({ selectedEventId }: { selectedEventId: string }) {
     confirmedRegs.find((r) => r.category === activeCategory) ||
     confirmedRegs[0];
 
-  const previewEvent = events.find((e) => e.id === previewReg?.eventId) || events[0];
-
+  // Live preview is the real badge PDF, so it always matches download and print output.
   useEffect(() => {
+    if (!previewReg) {
+      setPreviewState('empty');
+      return;
+    }
     let mounted = true;
-    const token =
-      (previewReg &&
-        tickets.find((t) => t.registrationId === previewReg.id && t.status !== 'Revoked')?.qrToken) ||
-      'SP360-SP27-PREVIEW';
-    ticketService.renderQrDataUrl(token, 260).then((url) => {
-      if (mounted) setPreviewQrUrl(url);
-    });
+    setPreviewState('loading');
+    const size = paperSize === 'A4_4UP' ? 'A6' : paperSize;
+    badgeService
+      .buildBadgesPdf([previewReg], size, { tickets, events })
+      .then(async (doc) => {
+        const canvas = previewCanvasRef.current;
+        if (!mounted || !canvas) return;
+        await renderPdfFirstPage(doc.output('arraybuffer'), canvas, 300, 420);
+        if (mounted) setPreviewState('ready');
+      })
+      .catch(() => mounted && setPreviewState('error'));
     return () => {
       mounted = false;
     };
-  }, [previewReg?.id, tickets]);
+  }, [previewReg, tickets, events, badgeTemplates, paperSize]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const handleDownloadPdf = async (targetRegs = confirmedRegs.filter((r) => selectedIds.includes(r.id))) => {
+  const handleDownloadPdf = async (
+    targetRegs = confirmedRegs.filter((r) => selectedIds.includes(r.id)),
+    bleedMm = 0
+  ) => {
     const finalRegs = targetRegs.length > 0 ? targetRegs : previewReg ? [previewReg] : [];
     if (finalRegs.length === 0) {
       notify('error', 'No Attendees Selected', 'Confirm an attendee registration first.');
       return;
     }
     try {
-      await badgeService.generateBadgesPdf(finalRegs, paperSize);
+      await badgeService.generateBadgesPdf(finalRegs, paperSize, { bleedMm });
       notify(
         'success',
         'Badges PDF Generated',
-        `Exported ${finalRegs.length} badge(s) in ${paperSize} layout.`
+        `Exported ${finalRegs.length} badge(s) in ${paperSize} layout${bleedMm && paperSize !== 'A4_4UP' ? ' with 3 mm bleed and crop marks' : ''}.`
       );
     } catch (err) {
       notify('error', 'Badge Export Failed', (err as Error).message);
@@ -204,6 +216,17 @@ export function BadgesPage({ selectedEventId }: { selectedEventId: string }) {
             <Download className="h-3.5 w-3.5" />
             Download PDF ({selectedIds.length > 0 ? selectedIds.length : previewReg ? 1 : 0})
           </button>
+          {paperSize !== 'A4_4UP' && (
+            <button
+              type="button"
+              onClick={() => handleDownloadPdf(undefined, 3)}
+              title="Same badge with 3 mm bleed and crop marks, for a print shop"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Print-shop PDF (bleed)
+            </button>
+          )}
         </div>
       </div>
 
@@ -235,29 +258,28 @@ export function BadgesPage({ selectedEventId }: { selectedEventId: string }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Header Navy</label>
-              <input
-                type="color"
-                value={activeTemplate.headerBg}
-                onChange={(e) =>
-                  badgeService.updateTemplate(activeTemplate.id, { headerBg: e.target.value })
-                }
-                className="h-9 w-full rounded border border-slate-200 cursor-pointer"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Role Strip</label>
-              <input
-                type="color"
-                value={activeTemplate.accentColor}
-                onChange={(e) =>
-                  badgeService.updateTemplate(activeTemplate.id, { accentColor: e.target.value })
-                }
-                className="h-9 w-full rounded border border-slate-200 cursor-pointer"
-              />
-            </div>
+          <div className="pt-2 border-t border-slate-100">
+            {BADGE_THEMES_2027[activeCategory] ? (
+              <div className="flex items-center gap-2 text-xs text-slate-700">
+                <span
+                  className="h-6 w-6 rounded border border-slate-200"
+                  style={{ backgroundColor: BADGE_THEMES_2027[activeCategory]!.banner }}
+                />
+                ShePower 2027 design · {BADGE_THEMES_2027[activeCategory]!.name} banner and accents
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Badge Colour</label>
+                <input
+                  type="color"
+                  value={activeTemplate.headerBg}
+                  onChange={(e) =>
+                    badgeService.updateTemplate(activeTemplate.id, { headerBg: e.target.value })
+                  }
+                  className="h-9 w-full rounded border border-slate-200 cursor-pointer"
+                />
+              </div>
+            )}
           </div>
 
           <div>
@@ -271,115 +293,26 @@ export function BadgesPage({ selectedEventId }: { selectedEventId: string }) {
             />
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-700">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={activeTemplate.showCompany}
-                onChange={(e) =>
-                  badgeService.updateTemplate(activeTemplate.id, { showCompany: e.target.checked })
-                }
-              />
-              Display Company Name
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={activeTemplate.showDesignation}
-                onChange={(e) =>
-                  badgeService.updateTemplate(activeTemplate.id, {
-                    showDesignation: e.target.checked,
-                  })
-                }
-              />
-              Display Designation
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={activeTemplate.showEventLogo}
-                onChange={(e) =>
-                  badgeService.updateTemplate(activeTemplate.id, { showEventLogo: e.target.checked })
-                }
-              />
-              Display Event Title &amp; Brand
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={activeTemplate.showLanyardHole}
-                onChange={(e) =>
-                  badgeService.updateTemplate(activeTemplate.id, {
-                    showLanyardHole: e.target.checked,
-                  })
-                }
-              />
-              Show Lanyard Punch Guide
-            </label>
-          </div>
         </div>
 
         {/* Live Badge Preview */}
         <div className="lg:col-span-4 flex flex-col items-center justify-center rounded-lg border border-slate-200 bg-slate-100/70 p-6">
-          <div className="w-[270px] rounded-md border border-slate-300 bg-white shadow-md overflow-hidden flex flex-col">
-            {activeTemplate.showLanyardHole && (
-              <div className="py-2 flex justify-center bg-white">
-                <div className="h-2.5 w-12 rounded-full border border-slate-300 bg-slate-100" />
-              </div>
-            )}
-
-            <div
-              className="px-4 py-3 text-white"
-              style={{ backgroundColor: activeTemplate.headerBg }}
-            >
-              <div className="font-display text-xs font-bold tracking-wide">SHEPOWER 360</div>
-              {activeTemplate.showEventLogo && (
-                <div className="text-[11px] text-white/80 truncate">
-                  {previewEvent?.name || 'Event name'}
-                </div>
-              )}
+          <canvas
+            ref={previewCanvasRef}
+            aria-label="Badge preview"
+            className={`rounded-md shadow-md ${previewState === 'ready' ? '' : 'hidden'}`}
+          />
+          {previewState !== 'ready' && (
+            <div className="flex h-[420px] w-[300px] items-center justify-center rounded-md border border-dashed border-slate-300 bg-white text-xs text-slate-500">
+              {previewState === 'empty'
+                ? 'Confirm a registration to preview its badge'
+                : previewState === 'error'
+                  ? 'Preview could not be rendered'
+                  : 'Rendering badge…'}
             </div>
-
-            <div className="p-5 flex-1 flex flex-col items-center text-center justify-between space-y-4">
-              <div className="space-y-1">
-                <div className="font-display text-lg font-bold text-slate-900 leading-tight">
-                  {previewReg?.fullName || 'Attendee name'}
-                </div>
-                {activeTemplate.showDesignation && (
-                  <div className="text-xs text-slate-600">
-                    {previewReg?.designation || 'Designation'}
-                  </div>
-                )}
-                {activeTemplate.showCompany && (
-                  <div className="text-xs font-semibold text-slate-800">
-                    {previewReg?.company || 'Organisation'}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-col items-center">
-                {previewQrUrl && (
-                  <img
-                    src={previewQrUrl}
-                    alt="Badge QR Code"
-                    className="h-32 w-32 border border-slate-200 p-1 bg-white"
-                  />
-                )}
-                <div className="mt-1.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
-                  {previewReg?.registrationNumber || 'SP27-0001'}
-                </div>
-              </div>
-            </div>
-
-            <div
-              className="py-2.5 text-center text-xs font-bold tracking-wider text-white"
-              style={{ backgroundColor: activeTemplate.accentColor }}
-            >
-              {activeTemplate.labelText}
-            </div>
-          </div>
+          )}
           <p className="mt-3 text-[11px] text-slate-500">
-            Live {paperSize} Badge Preview · Scannable high-contrast QR
+            Live {paperSize === 'A4_4UP' ? 'A6' : paperSize} badge · same file as download and print
           </p>
         </div>
 

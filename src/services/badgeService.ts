@@ -11,18 +11,18 @@ import {
   TicketRecord,
 } from '../types/crm';
 import { logActivity } from './activityService';
+import {
+  BadgeLogo,
+  BadgeLogos,
+  drawCropMarks,
+  drawLanyardBadge,
+  formatBadgeDates,
+  formatBadgeEdition,
+  getBadgeTheme,
+} from './badgeDesign';
 import { authService } from './authService';
 import { createId, crmStore, nowIso } from './persistenceAdapter';
 import { ticketService } from './ticketService';
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return [15, 37, 68];
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return [r || 0, g || 0, b || 0];
-}
 
 /** Physical badge sizes in millimetres (portrait). */
 export const BADGE_DIMENSIONS_MM: Record<Exclude<BadgePaperSize, 'A4_4UP'>, [number, number]> = {
@@ -37,6 +37,48 @@ export const BADGE_SIZE_LABELS: Record<BadgePaperSize, string> = {
   CR80: 'Lanyard card (89 × 127 mm)',
   A4_4UP: 'A4 sheet, 4 badges',
 };
+
+/**
+ * Brand logos for the badge, served from public/brand/ (PNG or JPEG; jsPDF cannot embed SVG).
+ * When a file is missing the badge falls back to typeset wordmarks.
+ */
+const BADGE_LOGO_FILES = { shepower: 'brand/shepower-logo-white.png', channeliam: 'brand/channeliam-logo.png' } as const;
+let logosPromise: Promise<BadgeLogos> | null = null;
+
+async function loadLogo(path: string): Promise<BadgeLogo | undefined> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}${path}`);
+    const type = res.headers.get('content-type') || '';
+    if (!res.ok || !/image\/(png|jpe?g)/i.test(type)) return undefined;
+    const blob = await res.blob();
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    const img = new Image();
+    img.src = dataUrl;
+    await img.decode();
+    return { dataUrl, format: /png/i.test(type) ? 'PNG' : 'JPEG', width: img.naturalWidth, height: img.naturalHeight };
+  } catch {
+    return undefined;
+  }
+}
+
+function loadBadgeLogos(): Promise<BadgeLogos> {
+  // Only a complete set is cached, so a logo added later (or a failed fetch) is picked up on the next badge.
+  const pending =
+    logosPromise ||
+    Promise.all([loadLogo(BADGE_LOGO_FILES.shepower), loadLogo(BADGE_LOGO_FILES.channeliam)]).then(
+      ([shepower, channeliam]) => ({ shepower, channeliam })
+    );
+  logosPromise = pending;
+  void pending.then((l) => {
+    if (!l.shepower || !l.channeliam) logosPromise = null;
+  });
+  return pending;
+}
 
 export const badgeService = {
   listTemplates(): BadgeTemplateRecord[] {
@@ -190,7 +232,7 @@ export const badgeService = {
   async buildBadgesPdf(
     registrations: RegistrationRecord[],
     paperSize: BadgePaperSize,
-    opts?: { tickets?: TicketRecord[]; events?: EventRecord[] }
+    opts?: { tickets?: TicketRecord[]; events?: EventRecord[]; bleedMm?: number }
   ): Promise<jsPDF> {
     if (registrations.length === 0) throw new Error('Select at least one confirmed attendee.');
     const state = crmStore.getState();
@@ -198,83 +240,35 @@ export const badgeService = {
     const tickets = opts?.tickets || state.tickets;
     const brand = state.settings.brandName || 'ShePower';
 
+    const logos = await loadBadgeLogos();
+
     const drawSingleBadge = async (doc: jsPDF, reg: RegistrationRecord, x: number, y: number, w: number, h: number) => {
       const tpl = this.getTemplateForCategory(reg.category);
       const event = events.find((e) => e.id === reg.eventId);
       const ticket = tickets.find((t) => t.registrationId === reg.id && t.status !== 'Revoked');
-      const small = w < 70;
-
-      const [hr, hg, hb] = hexToRgb(tpl.headerBg);
-      const [ar, ag, ab] = hexToRgb(tpl.accentColor);
-      const [tr, tg, tb] = hexToRgb(tpl.textColor || '#FFFFFF');
-
-      doc.setDrawColor(203, 213, 225);
-      doc.setFillColor(255, 255, 255);
-      doc.rect(x, y, w, h, 'FD');
-
-      if (tpl.showLanyardHole) {
-        doc.setDrawColor(148, 163, 184);
-        doc.roundedRect(x + w / 2 - 7, y + 3, 14, 3, 1.5, 1.5, 'S');
-      }
-
-      // Header band: brand + event
-      const headerTop = y + 8;
-      const headerH = h * (small ? 0.18 : 0.2);
-      doc.setFillColor(hr, hg, hb);
-      doc.rect(x, headerTop, w, headerH, 'F');
-      doc.setTextColor(tr, tg, tb);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(small ? 8 : w > 95 ? 12 : 10);
-      doc.text(brand.toUpperCase(), x + 5, headerTop + headerH * 0.42);
-      if (tpl.showEventLogo) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(small ? 6 : w > 95 ? 8.5 : 7.5);
-        doc.text((event?.name || 'Event').slice(0, small ? 30 : 40), x + 5, headerTop + headerH * 0.78);
-      }
-
-      // Attendee
-      const bodyTop = headerTop + headerH + (small ? 6 : 10);
-      doc.setTextColor(15, 23, 42);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(small ? 11 : w > 95 ? 17 : 14);
-      const nameLines = doc.splitTextToSize(reg.fullName, w - 10).slice(0, 2);
-      doc.text(nameLines, x + 5, bodyTop);
-      let cursorY = bodyTop + nameLines.length * (small ? 4.5 : 6.5);
-      if (tpl.showDesignation && reg.designation) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(small ? 7 : 9.5);
-        doc.setTextColor(71, 85, 105);
-        doc.text(reg.designation.slice(0, 40), x + 5, cursorY);
-        cursorY += small ? 3.5 : 5;
-      }
-      if (tpl.showCompany && reg.company) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(small ? 7.5 : 10);
-        doc.setTextColor(30, 41, 59);
-        doc.text(reg.company.slice(0, 40), x + 5, cursorY);
-      }
-
-      // QR (opaque token only) + registration id
-      const footerH = small ? 9 : 13;
-      const qrSize = Math.min(w * 0.42, h * 0.3);
-      const qrX = x + (w - qrSize) / 2;
-      const qrY = y + h - footerH - qrSize - (small ? 5 : 7);
-      if (ticket) {
-        const qrDataUrl = await ticketService.renderQrDataUrl(ticket.qrToken, 360);
-        doc.addImage(qrDataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
-      }
-      doc.setFont('courier', 'bold');
-      doc.setFontSize(small ? 6.5 : 8);
-      doc.setTextColor(71, 85, 105);
-      doc.text(reg.registrationNumber, x + w / 2, qrY + qrSize + (small ? 3 : 4.5), { align: 'center' });
-
-      // Category footer bar (colour = category)
-      doc.setFillColor(ar, ag, ab);
-      doc.rect(x, y + h - footerH, w, footerH, 'F');
-      doc.setTextColor(tr, tg, tb);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(small ? 9 : w > 95 ? 13 : 11);
-      doc.text(tpl.labelText, x + w / 2, y + h - footerH / 2 + (small ? 1.2 : 1.8), { align: 'center' });
+      const isShePower = /shepower/i.test(`${event?.name || ''} ${brand}`);
+      const location = [event?.venue, event?.city].filter(Boolean).join(', ');
+      drawLanyardBadge(
+        doc,
+        {
+          fullName: reg.fullName,
+          registrationNumber: reg.registrationNumber,
+          categoryLabel: tpl.labelText || reg.category,
+          title: event?.name || (isShePower ? 'ShePower Summit 2027' : brand),
+          edition: formatBadgeEdition(event?.edition, isShePower ? '5th Edition' : ''),
+          dateText: event ? formatBadgeDates(event.startDate, event.endDate) : '',
+          locationText: location,
+          // Same opaque signed token as the ticket/WhatsApp QR; only the pixel size is higher for print.
+          qrDataUrl: ticket ? await ticketService.renderQrDataUrl(ticket.qrToken, 1024) : undefined,
+        },
+        getBadgeTheme(reg.category, tpl),
+        logos,
+        x,
+        y,
+        w,
+        h,
+        { bleedMm: opts?.bleedMm }
+      );
     };
 
     if (paperSize === 'A4_4UP') {
@@ -293,19 +287,30 @@ export const badgeService = {
       return doc;
     }
 
-    const [pw, ph] = BADGE_DIMENSIONS_MM[paperSize];
+    const [tw, th] = BADGE_DIMENSIONS_MM[paperSize];
+    // Print-shop output: 3 mm bleed plus room for crop marks around the trim box.
+    const bleed = opts?.bleedMm || 0;
+    const margin = bleed > 0 ? bleed + 5 : 0;
+    const pw = tw + 2 * margin;
+    const ph = th + 2 * margin;
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [pw, ph] });
     for (let i = 0; i < registrations.length; i++) {
       if (i > 0) doc.addPage([pw, ph], 'portrait');
-      await drawSingleBadge(doc, registrations[i], 0, 0, pw, ph);
+      await drawSingleBadge(doc, registrations[i], margin, margin, tw, th);
+      if (bleed > 0) drawCropMarks(doc, margin, margin, tw, th, bleed);
     }
     return doc;
   },
 
   /** Download badges as a PDF (no print accounting — callers record prints explicitly). */
-  async generateBadgesPdf(registrations: RegistrationRecord[], paperSize: BadgePaperSize): Promise<void> {
+  async generateBadgesPdf(
+    registrations: RegistrationRecord[],
+    paperSize: BadgePaperSize,
+    opts?: { bleedMm?: number }
+  ): Promise<void> {
     authService.assertPermission('manage_badges');
-    const doc = await this.buildBadgesPdf(registrations, paperSize);
-    doc.save(`badges_${paperSize}_${registrations.length}.pdf`);
+    const bleed = paperSize === 'A4_4UP' ? 0 : opts?.bleedMm || 0;
+    const doc = await this.buildBadgesPdf(registrations, paperSize, { bleedMm: bleed });
+    doc.save(`badges_${paperSize}${bleed ? '_bleed' : ''}_${registrations.length}.pdf`);
   },
 };
